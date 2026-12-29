@@ -1,7 +1,8 @@
 (function () {
   'use strict';
 
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v1';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v2';
+  const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
 
@@ -10,11 +11,14 @@
   let decryptedBundle = null;
   let people = [];
   let checks = {};
+  let leadsState = { dismissed: {}, added: {} };
+  let pendingLeadId = null;
   let ui = {
     activeTab: 'tree',
     branch: 'all',
     search: '',
     zoom: 1,
+    zoomMode: 'fit',
     selectedId: null
   };
 
@@ -104,6 +108,13 @@
     } catch (e) {}
   }
 
+  async function saveLeadsState() {
+    try {
+      const enc = await encryptLocal(leadsState);
+      if (enc) localStorage.setItem(LOCAL_LEADS_KEY, enc);
+    } catch (e) {}
+  }
+
   async function saveChecks() {
     try {
       const enc = await encryptLocal(checks);
@@ -135,7 +146,7 @@
     const root = document.documentElement;
     const isDark = root.classList.toggle('dark');
     try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch (e) {}
-    if (ui.activeTab === 'tree') requestAnimationFrame(drawLinks);
+    if (ui.activeTab === 'tree') requestAnimationFrame(updateTreeGeometry);
   }
 
   function showToast(msg) {
@@ -153,8 +164,20 @@
 
   function statusBadgeHtml(status) {
     if (status === 'confirmado') return '<span class="badge-confirmado text-xs font-medium px-2 py-0.5 rounded-full">Confirmado</span>';
-    if (status === 'colateral') return '<span class="badge-colateral text-xs font-medium px-2 py-0.5 rounded-full">Colateral doc.</span>';
+    if (status === 'colateral') return '<span class="badge-colateral text-xs font-medium px-2 py-0.5 rounded-full">Colateral conf.</span>';
     return '<span class="badge-archivo text-xs font-medium px-2 py-0.5 rounded-full">Por completar</span>';
+  }
+
+  function activeLeadCount() {
+    const leads = (decryptedBundle && decryptedBundle.leads) || [];
+    return leads.filter(l => !leadsState.dismissed[l.id] && !leadsState.added[l.id]).length;
+  }
+
+  function updateLeadsTabBadge() {
+    const btn = document.getElementById('tab-btn-leads');
+    if (!btn) return;
+    const n = activeLeadCount();
+    btn.textContent = n > 0 ? `Pistas por Confirmar (${n})` : 'Pistas por Confirmar';
   }
 
   function renderHeaderAndStatic() {
@@ -176,7 +199,6 @@
       .map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`)
       .join('');
 
-    // Homónimos
     const hGrid = document.getElementById('homonyms-grid');
     hGrid.innerHTML = (decryptedBundle.homonyms || []).map(h => `
       <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--card-border)] space-y-1">
@@ -185,7 +207,6 @@
       </div>
     `).join('');
 
-    // Historia + Esquema documental
     const intro = decryptedBundle.historyIntro;
     const cards = decryptedBundle.historyCards || [];
     const obit = decryptedBundle.obituary;
@@ -224,27 +245,28 @@
 
   function renderKPIs() {
     const realPeople = people.filter(p => !p.isGroupPlaceholder);
-    const confirmed = realPeople.filter(p => p.status === 'confirmado').length;
-    const collaterals = realPeople.filter(p => p.status === 'colateral').length;
-    const pending = people.filter(p => p.status === 'archivo').length;
+    const confirmed = realPeople.filter(p => p.status === 'confirmado' || p.status === 'colateral').length;
+    const pendingAncestors = realPeople.filter(p => p.status === 'archivo').length;
+    const leadsCount = activeLeadCount();
     document.getElementById('kpi-bar').innerHTML = `
       <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
         <div class="text-lg font-bold tabular-nums text-[var(--foreground)]">${realPeople.length}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Personas</div>
+        <div class="text-xs text-[var(--muted-foreground)]">En el árbol</div>
       </div>
       <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
         <div class="text-lg font-bold tabular-nums text-[var(--success)]">${confirmed}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Confirmadas</div>
+        <div class="text-xs text-[var(--muted-foreground)]">Confirmados</div>
       </div>
       <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-        <div class="text-lg font-bold tabular-nums text-[var(--warning)]">${collaterals}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Colaterales</div>
+        <div class="text-lg font-bold tabular-nums text-[var(--primary)]">${pendingAncestors}</div>
+        <div class="text-xs text-[var(--muted-foreground)]">Por nombrar</div>
       </div>
       <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-        <div class="text-lg font-bold tabular-nums text-[var(--primary)]">${pending}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Por completar</div>
+        <div class="text-lg font-bold tabular-nums text-[var(--warning)]">${leadsCount}</div>
+        <div class="text-xs text-[var(--muted-foreground)]">Pistas separadas</div>
       </div>
     `;
+    updateLeadsTabBadge();
   }
 
   function matchesBranch(p) {
@@ -277,9 +299,9 @@
       : '';
 
     return `
-      <div class="relative flex flex-col">
+      <div class="relative flex flex-col shrink-0">
         <button type="button" data-person-id="${esc(p.id)}"
-          class="tree-card ${cardStyle} ${dimClass} w-[198px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-3 space-y-1.5 cursor-pointer"
+          class="tree-card ${cardStyle} ${dimClass} w-[176px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-2.5 space-y-1 cursor-pointer"
           aria-label="Ver ficha de ${esc(p.name)}">
           <div class="text-xs font-bold leading-snug text-[var(--foreground)]">${esc(p.name)}${deathMark}</div>
           <div class="flex flex-wrap items-center gap-1">
@@ -300,50 +322,166 @@
     if (present.length === 0) return '';
     if (present.length === 2) {
       return `
-        <div class="inline-flex items-stretch gap-3 p-2 rounded-xl border border-[var(--card-border)]" style="background: color-mix(in srgb, var(--card) 45%, transparent);">
+        <div class="couple-box inline-flex shrink-0 items-stretch justify-center gap-2 p-2 rounded-xl border border-[var(--card-border)]" style="background: color-mix(in srgb, var(--card) 45%, transparent);">
           ${buildCard(present[0])}
-          <div class="flex items-center justify-center text-xs font-bold text-[var(--primary)] select-none" aria-hidden="true">×</div>
+          <div class="flex items-center justify-center w-4 text-xs font-bold text-[var(--primary)] select-none shrink-0" aria-hidden="true">×</div>
           ${buildCard(present[1])}
         </div>
       `;
     }
-    return `<div class="inline-flex items-stretch">${buildCard(present[0])}</div>`;
+    return `<div class="inline-flex shrink-0 items-stretch">${buildCard(present[0])}</div>`;
+  }
+
+  function renderGenHeader(gen, label) {
+    return `
+      <div class="flex items-center gap-3">
+        <span class="text-xs font-bold text-[var(--muted-foreground)] bg-[var(--card)] border border-[var(--border)] px-2.5 py-0.5 rounded-full whitespace-nowrap">${esc(label || ('GEN ' + gen))}</span>
+        <div class="h-px flex-1 bg-[var(--card-border)]"></div>
+      </div>
+    `;
   }
 
   function renderTree() {
     const rowsEl = document.getElementById('tree-rows');
-    const gl = decryptedBundle.meta.genLabels;
+    const gl = decryptedBundle.meta.genLabels || {};
     const layout = decryptedBundle.meta.treeLayout || {};
     const coreSet = new Set(decryptedBundle.coreIds || []);
 
-    function extrasForGen(gen) {
-      return people.filter(p => p.generation === gen && !coreSet.has(p.id) && matchesBranch(p));
+    function extrasForGen(gen, branchFilter) {
+      return people.filter(p => {
+        if (p.generation !== gen || coreSet.has(p.id) || !matchesBranch(p)) return false;
+        if (branchFilter === 'paterna') return p.branch === 'paterna';
+        if (branchFilter === 'materna') return p.branch === 'materna';
+        if (branchFilter === 'tronco') return p.branch === 'tronco';
+        return true;
+      });
     }
 
-    const html = [4, 3, 2, 1].map(g => {
-      const blocks = [];
-      (layout[g] || []).forEach(slot => {
-        if (slot.branch === 'all' || ui.branch === 'all' || ui.branch === slot.branch) {
-          blocks.push(renderCoupleOrSingle(slot.ids));
-        }
-      });
+    let html = '';
 
-      extrasForGen(g).forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
-      const content = blocks.filter(Boolean).join('');
-      if (!content) return '';
-
-      return `
-        <div class="space-y-2.5" data-gen-row="${g}">
-          <div class="flex items-center gap-3">
-            <span class="text-xs font-bold text-[var(--muted-foreground)] bg-[var(--card)] border border-[var(--border)] px-2.5 py-0.5 rounded-full whitespace-nowrap">${esc(gl[g] || ('GEN ' + g))}</span>
-            <div class="h-px flex-1 bg-[var(--card-border)]"></div>
+    if (ui.branch === 'all') {
+      const gen5 = people.filter(p => p.generation === 5 && matchesBranch(p));
+      if (gen5.length > 0) {
+        html += `
+          <div class="space-y-3" data-gen-row="5">
+            ${renderGenHeader(5, gl[5] || 'GEN V')}
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${gen5.map(p => renderCoupleOrSingle([p.id])).join('')}
+            </div>
           </div>
-          <div class="flex flex-wrap items-start justify-center gap-4 sm:gap-6">
-            ${content}
+        `;
+      }
+
+      const g4Pat = (layout[4] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g4Mat = (layout[4] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g4PatExt = extrasForGen(4, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g4MatExt = extrasForGen(4, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g4TrExt = extrasForGen(4, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+
+      html += `
+        <div class="space-y-3" data-gen-row="4">
+          ${renderGenHeader(4, gl[4] || 'GEN IV')}
+          <div class="grid grid-cols-2 gap-12 items-start">
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g4PatExt}${g4Pat}
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g4Mat}${g4MatExt}${g4TrExt}
+            </div>
           </div>
         </div>
       `;
-    }).join('');
+
+      const g3Pat = (layout[3] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g3Mat = (layout[3] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g3PatExt = extrasForGen(3, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g3MatExt = extrasForGen(3, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g3TrExt = extrasForGen(3, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+
+      html += `
+        <div class="space-y-3" data-gen-row="3">
+          ${renderGenHeader(3, gl[3] || 'GEN III')}
+          <div class="grid grid-cols-2 gap-12 items-start">
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g3PatExt}${g3Pat}
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g3Mat}${g3MatExt}${g3TrExt}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const g2LeftCore = (layout[2] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g2CenterCore = (layout[2] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g2RightCore = (layout[2] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g2PatExt = extrasForGen(2, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g2MatExt = extrasForGen(2, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g2TrExt = extrasForGen(2, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+
+      html += `
+        <div class="space-y-3" data-gen-row="2">
+          ${renderGenHeader(2, gl[2] || 'GEN II')}
+          <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+            <div class="flex flex-nowrap items-start justify-end gap-4">
+              ${g2PatExt}${g2LeftCore}
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-4">
+              ${g2CenterCore}${g2TrExt}
+            </div>
+            <div class="flex flex-nowrap items-start justify-start gap-4">
+              ${g2RightCore}${g2MatExt}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const g1LeftCore = (layout[1] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g1CenterCore = (layout[1] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g1PatExt = extrasForGen(1, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g1MatExt = extrasForGen(1, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g1TrExt = extrasForGen(1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+
+      html += `
+        <div class="space-y-3" data-gen-row="1">
+          ${renderGenHeader(1, gl[1] || 'GEN I')}
+          <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+            <div class="flex flex-nowrap items-start justify-end gap-4">
+              <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+                ${g1PatExt}${g1LeftCore}
+              </div>
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+              ${g1CenterCore}${g1TrExt}
+            </div>
+            <div class="flex flex-nowrap items-start justify-start gap-4">
+              ${g1MatExt}
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      html = [5, 4, 3, 2, 1].map(g => {
+        const blocks = [];
+        (layout[g] || []).forEach(slot => {
+          if (slot.branch === 'all' || ui.branch === slot.branch) {
+            blocks.push(renderCoupleOrSingle(slot.ids));
+          }
+        });
+        extrasForGen(g, 'all').forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
+        const content = blocks.filter(Boolean).join('');
+        if (!content) return '';
+
+        return `
+          <div class="space-y-3" data-gen-row="${g}">
+            ${renderGenHeader(g, gl[g] || ('GEN ' + g))}
+            <div class="flex flex-nowrap items-start justify-center gap-8">
+              ${content}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
 
     rowsEl.innerHTML = html;
     rowsEl.querySelectorAll('[data-person-id]').forEach(btn => {
@@ -356,53 +494,264 @@
       });
     });
 
-    requestAnimationFrame(drawLinks);
+    requestAnimationFrame(updateTreeGeometry);
   }
 
-  function drawLinks() {
+  function getOffsetRect(el, ancestor) {
+    let x = 0;
+    let y = 0;
+    let cur = el;
+    while (cur && cur !== ancestor) {
+      x += cur.offsetLeft;
+      y += cur.offsetTop;
+      cur = cur.offsetParent;
+      if (cur && cur !== ancestor) {
+        x += cur.clientLeft || 0;
+        y += cur.clientTop || 0;
+      }
+    }
+    return {
+      cx: x + el.offsetWidth / 2,
+      top: y,
+      bottom: y + el.offsetHeight
+    };
+  }
+
+  function updateTreeGeometry() {
+    const viewport = document.getElementById('tree-viewport');
+    const sizer = document.getElementById('tree-scroll-sizer');
+    const wrapper = document.getElementById('tree-zoom-wrapper');
+    const stage = document.getElementById('tree-stage');
+    if (!viewport || !sizer || !wrapper || !stage) return;
+    if (ui.activeTab !== 'tree') return;
+
+    const rawW = stage.scrollWidth;
+    const rawH = stage.scrollHeight;
+    if (rawW === 0 || rawH === 0) return;
+
+    let z = ui.zoom;
+    if (ui.zoomMode === 'fit') {
+      const avail = Math.max(320, viewport.clientWidth - 4);
+      z = avail < rawW ? Math.max(0.62, Math.min(1, avail / rawW)) : 1;
+      ui.zoom = z;
+    }
+
+    wrapper.style.transform = `scale(${z})`;
+    wrapper.style.width = `${rawW}px`;
+    wrapper.style.height = `${rawH}px`;
+    sizer.style.width = `${Math.ceil(rawW * z)}px`;
+    sizer.style.height = `${Math.ceil(rawH * z)}px`;
+
+    drawLinks(rawW, rawH);
+  }
+
+  function drawLinks(rawW, rawH) {
     const stage = document.getElementById('tree-stage');
     const svg = document.getElementById('tree-links');
     if (!stage || !svg) return;
-    const zoom = ui.zoom || 1;
-    const sRect = stage.getBoundingClientRect();
-    if (sRect.width === 0 || sRect.height === 0) return;
 
-    const w = stage.scrollWidth;
-    const h = stage.scrollHeight;
+    const w = rawW || stage.scrollWidth;
+    const h = rawH || stage.scrollHeight;
+    if (w === 0 || h === 0) return;
+
     svg.setAttribute('width', String(w));
     svg.setAttribute('height', String(h));
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
 
     const cardRects = {};
     stage.querySelectorAll('[data-person-id]').forEach(el => {
-      const r = el.getBoundingClientRect();
-      cardRects[el.getAttribute('data-person-id')] = {
-        cx: (r.left - sRect.left + r.width / 2) / zoom,
-        top: (r.top - sRect.top) / zoom,
-        bottom: (r.bottom - sRect.top) / zoom
-      };
+      cardRects[el.getAttribute('data-person-id')] = getOffsetRect(el, stage);
     });
 
-    const paths = [];
+    // Agrupar hijos visibles por unidad familiar (padres visibles ordenados)
+    const families = new Map();
     people.forEach(child => {
       if (!child.parentIds || child.parentIds.length === 0) return;
       const cRect = cardRects[child.id];
       if (!cRect) return;
-      const visibleParents = child.parentIds.map(pid => cardRects[pid]).filter(Boolean);
+      const visibleParents = child.parentIds
+        .map(pid => ({ id: pid, r: cardRects[pid] }))
+        .filter(x => x.r);
       if (visibleParents.length === 0) return;
 
-      const startX = visibleParents.reduce((acc, p) => acc + p.cx, 0) / visibleParents.length;
-      const startY = Math.max(...visibleParents.map(p => p.bottom));
-      const midY = startY + (cRect.top - startY) * 0.48;
-      const isDashed = child.status === 'colateral' || child.status === 'archivo';
-      const color = child.status === 'confirmado' ? 'var(--primary)' : (child.status === 'colateral' ? 'var(--warning)' : 'var(--muted-foreground)');
-      const dashAttr = isDashed ? 'stroke-dasharray="5 4"' : '';
+      const key = visibleParents.map(p => p.id).sort().join('|');
+      if (!families.has(key)) {
+        families.set(key, {
+          gen: child.generation,
+          parents: visibleParents,
+          children: []
+        });
+      }
+      families.get(key).children.push({ p: child, r: cRect });
+    });
 
-      paths.push(`<path d="M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${startX.toFixed(1)} ${midY.toFixed(1)} L ${cRect.cx.toFixed(1)} ${midY.toFixed(1)} L ${cRect.cx.toFixed(1)} ${cRect.top.toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.8" stroke-opacity="0.72" ${dashAttr} />`);
-      paths.push(`<circle cx="${cRect.cx.toFixed(1)}" cy="${cRect.top.toFixed(1)}" r="2.8" fill="${color}" />`);
+    // Agrupar unidades por generación para escalonar canales horizontales sin solapamiento
+    const byGen = new Map();
+    families.forEach(fam => {
+      if (!byGen.has(fam.gen)) byGen.set(fam.gen, []);
+      byGen.get(fam.gen).push(fam);
+    });
+
+    const paths = [];
+    byGen.forEach(list => {
+      list.sort((a, b) => {
+        const ax = a.parents.reduce((s, p) => s + p.r.cx, 0) / a.parents.length;
+        const bx = b.parents.reduce((s, p) => s + p.r.cx, 0) / b.parents.length;
+        return ax - bx;
+      });
+
+      list.forEach((fam, idx) => {
+        const hasConfirmed = fam.children.some(c => c.p.status === 'confirmado');
+        const hasColateral = fam.children.some(c => c.p.status === 'colateral');
+        const trunkColor = hasConfirmed ? 'var(--primary)' : (hasColateral ? 'var(--warning)' : 'var(--muted-foreground)');
+        const trunkDash = hasConfirmed ? '' : 'stroke-dasharray="5 4"';
+
+        let trunkX;
+        let trunkStartY;
+        if (fam.parents.length >= 2) {
+          const sortedP = fam.parents.slice().sort((a, b) => a.r.cx - b.r.cx);
+          const pLeft = sortedP[0].r;
+          const pRight = sortedP[sortedP.length - 1].r;
+          const yMarriage = Math.max(pLeft.bottom, pRight.bottom) + 8;
+          paths.push(`<path d="M ${pLeft.cx.toFixed(1)} ${pLeft.bottom.toFixed(1)} L ${pLeft.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${pRight.bottom.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="1.8" stroke-opacity="0.72" ${trunkDash} />`);
+          trunkX = (pLeft.cx + pRight.cx) / 2;
+          trunkStartY = yMarriage;
+        } else {
+          trunkX = fam.parents[0].r.cx;
+          trunkStartY = fam.parents[0].r.bottom;
+        }
+
+        const minChildTop = Math.min(...fam.children.map(c => c.r.top));
+        const channelOffset = (idx - (list.length - 1) / 2) * 7;
+        const rawMid = trunkStartY + (minChildTop - trunkStartY) * 0.50 + channelOffset;
+        const midY = Math.max(trunkStartY + 8, Math.min(minChildTop - 8, rawMid));
+
+        // Tronco vertical
+        paths.push(`<path d="M ${trunkX.toFixed(1)} ${trunkStartY.toFixed(1)} L ${trunkX.toFixed(1)} ${midY.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="1.8" stroke-opacity="0.75" ${trunkDash} />`);
+
+        // Barra horizontal de hermanos
+        const busPoints = [trunkX, ...fam.children.map(c => c.r.cx)];
+        const minX = Math.min(...busPoints);
+        const maxX = Math.max(...busPoints);
+        if (maxX - minX > 0.5) {
+          paths.push(`<path d="M ${minX.toFixed(1)} ${midY.toFixed(1)} L ${maxX.toFixed(1)} ${midY.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="1.8" stroke-opacity="0.75" ${trunkDash} />`);
+        }
+
+        // Bajada individual a cada hijo
+        fam.children.forEach(({ p, r }) => {
+          const isDashed = p.status === 'colateral' || p.status === 'archivo';
+          const color = p.status === 'confirmado' ? 'var(--primary)' : (p.status === 'colateral' ? 'var(--warning)' : 'var(--muted-foreground)');
+          const dashAttr = isDashed ? 'stroke-dasharray="5 4"' : '';
+          paths.push(`<path d="M ${r.cx.toFixed(1)} ${midY.toFixed(1)} L ${r.cx.toFixed(1)} ${r.top.toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.8" stroke-opacity="0.82" ${dashAttr} />`);
+          paths.push(`<circle cx="${r.cx.toFixed(1)}" cy="${r.top.toFixed(1)}" r="3" fill="${color}" />`);
+        });
+      });
     });
 
     svg.innerHTML = paths.join('');
+  }
+
+  function renderLeads() {
+    const container = document.getElementById('leads-container');
+    if (!container) return;
+    const m = decryptedBundle.meta;
+    const leads = decryptedBundle.leads || [];
+    const obit = decryptedBundle.obituary;
+
+    const cardsHtml = leads.map(lead => {
+      const isDismissed = Boolean(leadsState.dismissed[lead.id]);
+      const isAdded = Boolean(leadsState.added[lead.id]);
+      const cardOpacity = isDismissed ? 'opacity-60' : '';
+
+      const statusPill = isAdded
+        ? '<span class="badge-confirmado text-xs font-medium px-2 py-0.5 rounded-full">Añadido al árbol</span>'
+        : (isDismissed
+            ? '<span class="badge-archivo text-xs font-medium px-2 py-0.5 rounded-full">Descartada</span>'
+            : '<span class="badge-colateral text-xs font-medium px-2 py-0.5 rounded-full">Sin confirmar</span>');
+
+      const srcLinks = (lead.sources || []).map(s => {
+        const u = safeUrl(s.url);
+        return u
+          ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="text-xs text-[var(--link)] hover:underline inline-block">↗ ${esc(s.title)}</a>`
+          : `<span class="text-xs text-[var(--muted-foreground)] block">• ${esc(s.title)}</span>`;
+      }).join('');
+
+      const obitBlock = lead.hasObituaryImage && obit && obit.dataUrl
+        ? `<div class="pt-1"><img src="${esc(obit.dataUrl)}" alt="${esc(lead.title)}" class="max-w-sm w-full rounded-lg border border-[var(--border)]" /></div>`
+        : '';
+
+      const actionButtons = isAdded
+        ? `<span class="text-xs text-[var(--success)] font-medium">Ya incorporada a tu árbol directo.</span>`
+        : (isDismissed
+            ? `<button type="button" data-lead-restore="${esc(lead.id)}" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">Restaurar pista</button>`
+            : `
+              <button type="button" data-lead-add="${esc(lead.id)}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">✓ Es familiar: añadir al árbol</button>
+              <button type="button" data-lead-dismiss="${esc(lead.id)}" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--error)] hover:border-[var(--error)] cursor-pointer">✕ Descartar pista</button>
+            `);
+
+      return `
+        <article class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-2.5 ${cardOpacity}">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="space-y-0.5 min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-base font-bold text-[var(--foreground)]">${esc(lead.title)}</h3>
+                ${statusPill}
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)]">${esc(lead.branchLabel)} · ${esc(lead.dates)} · ${esc(lead.place)}</div>
+            </div>
+          </div>
+          <p class="text-xs sm:text-sm text-[var(--foreground)] leading-relaxed">${esc(lead.hypothesis)}</p>
+          <p class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">Fuente / detalle:</strong> ${esc(lead.evidence)}</p>
+          ${obitBlock}
+          ${srcLinks ? `<div class="space-y-1 pt-1">${srcLinks}</div>` : ''}
+          <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--card-border)]">
+            ${actionButtons}
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="p-4 sm:p-5 rounded-xl border border-[var(--warning)]" style="background: color-mix(in srgb, var(--warning) 10%, transparent);">
+        <h2 class="text-base font-bold text-[var(--foreground)]">${esc(m.leadsIntroTitle || 'Pistas sin confirmar')}</h2>
+        <p class="text-xs sm:text-sm text-[var(--foreground)] opacity-90 mt-1 leading-relaxed">${esc(m.leadsIntroBody || '')}</p>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        ${cardsHtml}
+      </div>
+    `;
+
+    container.querySelectorAll('[data-lead-add]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const lid = btn.getAttribute('data-lead-add');
+        const lead = leads.find(x => x.id === lid);
+        if (!lead) return;
+        pendingLeadId = lid;
+        openEditModal(null, clone(lead.preset || {}));
+      });
+    });
+
+    container.querySelectorAll('[data-lead-dismiss]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const lid = btn.getAttribute('data-lead-dismiss');
+        leadsState.dismissed[lid] = true;
+        saveLeadsState();
+        renderKPIs();
+        renderLeads();
+        showToast('Pista marcada como descartada.');
+      });
+    });
+
+    container.querySelectorAll('[data-lead-restore]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const lid = btn.getAttribute('data-lead-restore');
+        delete leadsState.dismissed[lid];
+        saveLeadsState();
+        renderKPIs();
+        renderLeads();
+        showToast('Pista restaurada.');
+      });
+    });
   }
 
   function renderDirectory() {
@@ -446,11 +795,21 @@
   function renderArchives() {
     const ar = decryptedBundle.archives;
     const container = document.getElementById('archives-container');
+    const mjUrl = safeUrl(ar.mjusticiaUrl || '');
+    const ceilingItems = (ar.whyOnlineCeilingItems || []).map(item => `<li class="text-xs text-[var(--foreground)] leading-relaxed">${esc(item)}</li>`).join('');
+
     container.innerHTML = `
       <div class="space-y-1">
         <h2 class="text-lg font-bold text-[var(--foreground)]">${esc(ar.heading)}</h2>
         <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">${esc(ar.subheading)}</p>
       </div>
+      ${ceilingItems ? `
+        <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+          <h3 class="text-sm font-bold text-[var(--foreground)]">${esc(ar.whyOnlineCeilingTitle || '')}</h3>
+          <ul class="list-disc pl-5 space-y-1.5">${ceilingItems}</ul>
+          ${mjUrl ? `<div class="pt-1"><a href="${esc(mjUrl)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-[var(--link)] hover:underline">${esc(ar.mjusticiaLabel || mjUrl)}</a></div>` : ''}
+        </div>
+      ` : ''}
       <div class="p-4 rounded-xl border border-[var(--warning)]" style="background: color-mix(in srgb, var(--warning) 10%, transparent);">
         <h3 class="text-sm font-bold text-[var(--foreground)] mb-1">${esc(ar.splitAlertTitle)}</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs mt-2">
@@ -605,10 +964,12 @@
   }
 
   function openQuickSiblingModal() {
+    pendingLeadId = null;
     openEditModal(null, clone(decryptedBundle.meta.quickSiblingPreset || {}));
   }
 
   function closeEditModal() {
+    pendingLeadId = null;
     document.getElementById('edit-modal').classList.add('hidden');
   }
 
@@ -647,6 +1008,14 @@
         relationLabel, vital, place, house, spouseId, deceased, parentIds, notes,
         sources: []
       };
+      if (pendingLeadId) {
+        const lead = (decryptedBundle.leads || []).find(l => l.id === pendingLeadId);
+        if (lead && lead.sources) target.sources = clone(lead.sources);
+        if (lead && lead.hasObituaryImage) target.hasObituaryImage = true;
+        leadsState.added[pendingLeadId] = true;
+        delete leadsState.dismissed[pendingLeadId];
+        saveLeadsState();
+      }
       people.push(target);
     }
 
@@ -818,10 +1187,12 @@
     document.querySelectorAll('[data-tab]').forEach(btn => {
       btn.setAttribute('aria-selected', btn.getAttribute('data-tab') === tabName ? 'true' : 'false');
     });
-    ['tree', 'directory', 'history', 'archives'].forEach(t => {
-      document.getElementById('panel-' + t).classList.toggle('hidden', t !== tabName);
+    ['tree', 'leads', 'directory', 'history', 'archives'].forEach(t => {
+      const el = document.getElementById('panel-' + t);
+      if (el) el.classList.toggle('hidden', t !== tabName);
     });
-    if (tabName === 'tree') requestAnimationFrame(drawLinks);
+    if (tabName === 'tree') requestAnimationFrame(updateTreeGeometry);
+    if (tabName === 'leads') renderLeads();
     if (tabName === 'directory') renderDirectory();
     if (tabName === 'archives') renderArchives();
   }
@@ -829,6 +1200,7 @@
   function renderAll() {
     renderKPIs();
     renderTree();
+    renderLeads();
     renderDirectory();
     renderArchives();
   }
@@ -854,20 +1226,28 @@
     });
     document.querySelectorAll('.zoom-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        ui.zoom = Number(btn.getAttribute('data-zoom')) || 1;
-        document.getElementById('tree-zoom-wrapper').style.transform = `scale(${ui.zoom})`;
+        const val = btn.getAttribute('data-zoom');
+        if (val === 'fit') {
+          ui.zoomMode = 'fit';
+        } else {
+          ui.zoomMode = 'manual';
+          ui.zoom = Number(val) || 1;
+        }
         document.querySelectorAll('.zoom-btn').forEach(b => {
           b.className = b === btn
             ? 'zoom-btn px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer'
             : 'zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
         });
-        requestAnimationFrame(drawLinks);
+        requestAnimationFrame(updateTreeGeometry);
       });
     });
 
     document.getElementById('dir-status-filter').addEventListener('change', renderDirectory);
     document.getElementById('dir-gen-filter').addEventListener('change', renderDirectory);
-    document.getElementById('btn-add-person').addEventListener('click', () => openEditModal(null, {}));
+    document.getElementById('btn-add-person').addEventListener('click', () => {
+      pendingLeadId = null;
+      openEditModal(null, {});
+    });
     document.getElementById('btn-quick-uncle').addEventListener('click', openQuickSiblingModal);
     document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     document.getElementById('btn-copy-link').addEventListener('click', async () => {
@@ -888,13 +1268,16 @@
     document.getElementById('btn-reset').addEventListener('click', () => {
       if (!confirm('¿Restaurar los datos originales del expediente y borrar ediciones locales?')) return;
       people = clone(decryptedBundle.people);
+      leadsState = { dismissed: {}, added: {} };
       savePeople();
+      saveLeadsState();
       renderAll();
       showToast('Datos originales restaurados.');
     });
     document.getElementById('btn-lock').addEventListener('click', () => {
       decryptedBundle = null;
       people = [];
+      leadsState = { dismissed: {}, added: {} };
       sessionKeyStr = '';
       sessionCryptoKey = null;
       window.location.hash = '';
@@ -909,10 +1292,12 @@
       if (e.target.id === 'detail-modal') closeDetail();
     });
     document.getElementById('detail-edit-btn').addEventListener('click', () => {
+      pendingLeadId = null;
       const p = byId(ui.selectedId);
       if (p) openEditModal(p, null);
     });
     document.getElementById('detail-add-sibling-btn').addEventListener('click', () => {
+      pendingLeadId = null;
       const p = byId(ui.selectedId);
       if (!p) return;
       openEditModal(null, {
@@ -943,14 +1328,14 @@
       }
     });
     window.addEventListener('resize', () => {
-      if (ui.activeTab === 'tree') requestAnimationFrame(drawLinks);
+      if (ui.activeTab === 'tree') requestAnimationFrame(updateTreeGeometry);
     });
   }
 
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=2', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
@@ -971,6 +1356,10 @@
 
       const storedPeople = await decryptLocal(LOCAL_ENC_KEY);
       people = Array.isArray(storedPeople) && storedPeople.length > 0 ? storedPeople : clone(data.people);
+      const storedLeads = await decryptLocal(LOCAL_LEADS_KEY);
+      leadsState = storedLeads && typeof storedLeads === 'object'
+        ? { dismissed: storedLeads.dismissed || {}, added: storedLeads.added || {} }
+        : { dismissed: {}, added: {} };
       const storedChecks = await decryptLocal(LOCAL_CHK_KEY);
       checks = storedChecks && typeof storedChecks === 'object' ? storedChecks : {};
 

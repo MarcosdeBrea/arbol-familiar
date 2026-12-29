@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
   <meta name="referrer" content="no-referrer" />
   <title>Visor genealógico cifrado</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
   <script>
     (function () {
       try {
@@ -117,6 +117,9 @@
           <button role="tab" type="button" data-tab="tree" aria-selected="true" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
             Árbol Visual
           </button>
+          <button role="tab" type="button" data-tab="leads" id="tab-btn-leads" aria-selected="false" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
+            Pistas por Confirmar
+          </button>
           <button role="tab" type="button" data-tab="directory" aria-selected="false" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
             Directorio y Fuentes
           </button>
@@ -143,32 +146,41 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <input id="tree-search" type="search" placeholder="Buscar nombre, apellido, lugar…" class="flex-1 sm:w-64 min-w-[180px] px-3 py-1.5 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
+              <input id="tree-search" type="search" placeholder="Buscar nombre, apellido, lugar…" class="flex-1 sm:w-60 min-w-[170px] px-3 py-1.5 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
               <div class="flex items-center gap-1 bg-[var(--background)] border border-[var(--border)] rounded-lg p-0.5 text-xs" aria-label="Control de zoom">
+                <button type="button" data-zoom="fit" class="zoom-btn px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">Ajustar</button>
                 <button type="button" data-zoom="0.75" class="zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">75%</button>
-                <button type="button" data-zoom="1" class="zoom-btn px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">100%</button>
+                <button type="button" data-zoom="0.85" class="zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">85%</button>
+                <button type="button" data-zoom="1" class="zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">100%</button>
                 <button type="button" data-zoom="1.15" class="zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">115%</button>
               </div>
             </div>
           </div>
 
           <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)] pt-2 border-t border-[var(--card-border)]">
-            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>Confirmado</span>
-            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)]"></span>Colateral documentado</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>Familia directa confirmada</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)]"></span>Colateral confirmado por la familia</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border border-dashed border-[var(--muted-foreground)]"></span>Por completar en archivo / familia</span>
-            <span class="ml-auto text-xs text-[var(--muted-foreground)]">Pulsa cualquier tarjeta para ver fuentes o editar</span>
+            <span class="ml-auto text-xs text-[var(--muted-foreground)]">Las pistas sin confirmar están en su propia pestaña · Pulsa una tarjeta para editar</span>
           </div>
 
-          <div class="overflow-x-auto pb-4 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-            <div id="tree-zoom-wrapper" class="origin-top-left transition-transform duration-150" style="transform: scale(1);">
-              <div id="tree-stage" class="relative p-4 sm:p-6 min-w-[960px] space-y-10">
-                <svg id="tree-links" class="absolute inset-0 pointer-events-none" aria-hidden="true"></svg>
-                <div id="tree-rows" class="relative z-10 space-y-10"></div>
+          <div id="tree-viewport" class="overflow-x-auto pb-4 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
+            <div id="tree-scroll-sizer" class="relative mx-auto">
+              <div id="tree-zoom-wrapper" class="origin-top-left transition-transform duration-150" style="transform: scale(1);">
+                <div id="tree-stage" class="relative p-4 sm:p-6 w-max min-w-full mx-auto space-y-12">
+                  <svg id="tree-links" class="absolute inset-0 pointer-events-none" aria-hidden="true"></svg>
+                  <div id="tree-rows" class="relative z-10 space-y-12"></div>
+                </div>
               </div>
             </div>
           </div>
         </section>
       </main>
+
+      <!-- PANEL: PISTAS POR CONFIRMAR -->
+      <section id="panel-leads" role="tabpanel" class="hidden space-y-4">
+        <div id="leads-container" class="space-y-4"></div>
+      </section>
 
       <!-- PANEL 2: DIRECTORIO Y FUENTES -->
       <section id="panel-directory" role="tabpanel" class="hidden space-y-4">
@@ -182,11 +194,12 @@
               <select id="dir-status-filter" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
                 <option value="all">Todos los estados</option>
                 <option value="confirmado">Confirmados</option>
-                <option value="colateral">Colaterales documentados</option>
+                <option value="colateral">Colaterales confirmados</option>
                 <option value="archivo">Por completar</option>
               </select>
               <select id="dir-gen-filter" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
                 <option value="all">Todas las generaciones</option>
+                <option value="5">Gen V</option>
                 <option value="4">Gen IV</option>
                 <option value="3">Gen III</option>
                 <option value="2">Gen II</option>
@@ -306,6 +319,7 @@
         <label class="space-y-1">
           <span class="font-medium text-[var(--foreground)]">Generación</span>
           <select id="f-generation" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="5">Gen V</option>
             <option value="4">Gen IV</option>
             <option value="3">Gen III</option>
             <option value="2">Gen II</option>
@@ -320,7 +334,7 @@
           <span class="font-medium text-[var(--foreground)]">Nivel de verificación</span>
           <select id="f-status" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
             <option value="confirmado">Confirmado (familia / registro)</option>
-            <option value="colateral">Colateral documentado</option>
+            <option value="colateral">Colateral confirmado</option>
             <option value="archivo">Por completar en archivo</option>
           </select>
         </label>
@@ -380,6 +394,6 @@
     </form>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>
