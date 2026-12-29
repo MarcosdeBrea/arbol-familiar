@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Visor genealógico cifrado</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('viewer_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 min-h-screen">
+
+  <!-- Pantalla de acceso cifrado (visible hasta descifrar payload.enc.json) -->
+  <div id="lock-screen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 sm:p-7 space-y-5 shadow-lg">
+      <div class="flex items-start justify-between gap-3">
+        <div class="space-y-1">
+          <div class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full badge-house">
+            <span aria-hidden="true">🔒</span> Archivo cifrado privado
+          </div>
+          <h1 class="text-xl font-bold text-[var(--foreground)] pt-1">Visor Genealógico Protegido</h1>
+          <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+            Todos los datos, enlaces e imágenes están cifrados en extremo a extremo (AES-256-GCM). Abre el enlace privado completo o introduce tu clave de acceso para descifrarlo en tu navegador.
+          </p>
+        </div>
+        <button id="lock-theme-btn" type="button" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer" aria-label="Cambiar tema">
+          Tema
+        </button>
+      </div>
+
+      <div id="lock-loading" class="hidden text-xs text-[var(--muted-foreground)] py-2">
+        Descifrando archivo en tu navegador…
+      </div>
+
+      <form id="unlock-form" class="space-y-3">
+        <label class="block space-y-1 text-xs">
+          <span class="font-medium text-[var(--foreground)]">Clave de acceso</span>
+          <input id="unlock-key-input" type="password" autocomplete="off" required placeholder="Pega la clave privada…" class="w-full px-3 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+        <p id="unlock-error" class="hidden text-xs font-medium text-[var(--error)]" role="alert"></p>
+        <button type="submit" class="w-full px-4 py-2.5 rounded-lg text-sm font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+          Desbloquear archivo
+        </button>
+      </form>
+
+      <p class="text-xs text-[var(--muted-foreground)] border-t border-[var(--card-border)] pt-3">
+        La clave del enlace (<code>#k=…</code>) nunca se envía al servidor; el descifrado ocurre localmente en tu dispositivo.
+      </p>
+    </div>
+  </div>
+
+  <!-- Aplicación principal (se puebla únicamente tras descifrar en memoria) -->
+  <div id="app-root" class="hidden p-3 sm:p-6">
+    <div class="max-w-7xl mx-auto space-y-4 min-w-0">
+
+      <!-- Cabecera principal -->
+      <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+          <div class="space-y-1.5 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="hdr-badge" class="badge-house text-xs font-semibold px-2.5 py-0.5 rounded-full"></span>
+              <span id="hdr-region" class="text-xs text-[var(--muted-foreground)]"></span>
+            </div>
+            <h1 id="hdr-title" class="text-xl sm:text-2xl font-bold tracking-tight text-[var(--foreground)]"></h1>
+            <p id="hdr-subtitle" class="text-xs sm:text-sm text-[var(--muted-foreground)] max-w-3xl"></p>
+          </div>
+          <div id="kpi-bar" class="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0 text-xs"></div>
+        </div>
+
+        <!-- Barra de acciones -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--card-border)]">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-add-person" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+              + Añadir familiar
+            </button>
+            <button id="btn-quick-uncle" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)] transition cursor-pointer"></button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-copy-link" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">
+              Copiar enlace privado
+            </button>
+            <button id="btn-theme" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">
+              Claro / Oscuro
+            </button>
+            <button id="btn-export-ged" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">
+              Exportar GEDCOM
+            </button>
+            <button id="btn-export-json" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">
+              Exportar JSON
+            </button>
+            <label class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">
+              Importar JSON
+              <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
+            </label>
+            <button id="btn-reset" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--muted-foreground)] border border-[var(--card-border)] hover:text-[var(--error)] hover:border-[var(--error)] transition cursor-pointer">
+              Restaurar
+            </button>
+            <button id="btn-lock" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--muted-foreground)] border border-[var(--card-border)] hover:text-[var(--foreground)] transition cursor-pointer">
+              Bloquear
+            </button>
+          </div>
+        </div>
+
+        <!-- Pestañas -->
+        <nav role="tablist" aria-label="Secciones del visor genealógico" class="flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap pt-1">
+          <button role="tab" type="button" data-tab="tree" aria-selected="true" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
+            Árbol Visual
+          </button>
+          <button role="tab" type="button" data-tab="directory" aria-selected="false" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
+            Directorio y Fuentes
+          </button>
+          <button role="tab" type="button" data-tab="history" aria-selected="false" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
+            Historia y Linajes
+          </button>
+          <button role="tab" type="button" data-tab="archives" aria-selected="false" class="tab-btn px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] transition cursor-pointer">
+            Guía de Archivos
+          </button>
+        </nav>
+      </header>
+
+      <!-- Notificación -->
+      <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg bg-[var(--card)] border border-[var(--primary)] shadow-lg text-xs font-medium text-[var(--foreground)]" role="status" aria-live="polite"></div>
+
+      <!-- PANEL 1: ÁRBOL VISUAL -->
+      <main id="panel-tree" role="tabpanel" class="space-y-4">
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
+              <button type="button" data-branch="all" aria-pressed="true" class="filter-pill px-3 py-1.5 rounded-full text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer"></button>
+              <button type="button" data-branch="paterna" aria-pressed="false" class="filter-pill px-3 py-1.5 rounded-full text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer"></button>
+              <button type="button" data-branch="materna" aria-pressed="false" class="filter-pill px-3 py-1.5 rounded-full text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer"></button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="tree-search" type="search" placeholder="Buscar nombre, apellido, lugar…" class="flex-1 sm:w-64 min-w-[180px] px-3 py-1.5 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
+              <div class="flex items-center gap-1 bg-[var(--background)] border border-[var(--border)] rounded-lg p-0.5 text-xs" aria-label="Control de zoom">
+                <button type="button" data-zoom="0.75" class="zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">75%</button>
+                <button type="button" data-zoom="1" class="zoom-btn px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">100%</button>
+                <button type="button" data-zoom="1.15" class="zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">115%</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)] pt-2 border-t border-[var(--card-border)]">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>Confirmado</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)]"></span>Colateral documentado</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border border-dashed border-[var(--muted-foreground)]"></span>Por completar en archivo / familia</span>
+            <span class="ml-auto text-xs text-[var(--muted-foreground)]">Pulsa cualquier tarjeta para ver fuentes o editar</span>
+          </div>
+
+          <div class="overflow-x-auto pb-4 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
+            <div id="tree-zoom-wrapper" class="origin-top-left transition-transform duration-150" style="transform: scale(1);">
+              <div id="tree-stage" class="relative p-4 sm:p-6 min-w-[960px] space-y-10">
+                <svg id="tree-links" class="absolute inset-0 pointer-events-none" aria-hidden="true"></svg>
+                <div id="tree-rows" class="relative z-10 space-y-10"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- PANEL 2: DIRECTORIO Y FUENTES -->
+      <section id="panel-directory" role="tabpanel" class="hidden space-y-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-[var(--foreground)]">Directorio Completo y Evidencia Documental</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Fichas registradas, identificadores parciales de boletines oficiales y enlaces consultables.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="dir-status-filter" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+                <option value="all">Todos los estados</option>
+                <option value="confirmado">Confirmados</option>
+                <option value="colateral">Colaterales documentados</option>
+                <option value="archivo">Por completar</option>
+              </select>
+              <select id="dir-gen-filter" class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+                <option value="all">Todas las generaciones</option>
+                <option value="4">Gen IV</option>
+                <option value="3">Gen III</option>
+                <option value="2">Gen II</option>
+                <option value="1">Gen I</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-[var(--card-border)] rounded-lg">
+            <table class="w-full text-left text-xs min-w-[760px]">
+              <thead class="bg-[var(--background)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
+                <tr>
+                  <th class="px-3 py-2.5 font-semibold">Nombre</th>
+                  <th class="px-3 py-2.5 font-semibold">Gen.</th>
+                  <th class="px-3 py-2.5 font-semibold">Rama / Relación</th>
+                  <th class="px-3 py-2.5 font-semibold">Estado</th>
+                  <th class="px-3 py-2.5 font-semibold">Lugar / Parroquia</th>
+                  <th class="px-3 py-2.5 font-semibold">Fechas / Nota Vital</th>
+                  <th class="px-3 py-2.5 font-semibold">Fuentes</th>
+                </tr>
+              </thead>
+              <tbody id="dir-tbody" class="divide-y divide-[var(--card-border)]"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <h3 class="text-sm font-bold text-[var(--foreground)]">Control de Calidad: Homónimos Descartados</h3>
+          <p class="text-xs text-[var(--muted-foreground)]">Registrados expresamente para evitar contaminar futuras investigaciones familiares.</p>
+          <div id="homonyms-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- PANEL 3: HISTORIA Y LINAJES -->
+      <section id="panel-history" role="tabpanel" class="hidden space-y-4">
+        <div id="history-container" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- PANEL 4: GUÍA DE ARCHIVOS -->
+      <section id="panel-archives" role="tabpanel" class="hidden space-y-4">
+        <div id="archives-container" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4"></div>
+      </section>
+
+      <footer id="app-footer" class="text-center text-xs text-[var(--muted-foreground)] py-2"></footer>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALLE -->
+  <div id="detail-modal" class="hidden fixed inset-0 z-40 modal-backdrop flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-t-2xl sm:rounded-2xl w-full sm:max-w-xl max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div id="detail-badges" class="flex flex-wrap items-center gap-1.5"></div>
+          <h2 id="detail-title" class="text-lg font-bold text-[var(--foreground)]"></h2>
+          <p id="detail-relation" class="text-xs text-[var(--muted-foreground)]"></p>
+        </div>
+        <button id="detail-close" type="button" aria-label="Cerrar ficha" class="px-2.5 py-1 rounded-lg border border-[var(--border)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">✕</button>
+      </div>
+
+      <div id="detail-meta" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs"></div>
+
+      <div id="detail-obituary-wrap" class="hidden space-y-1.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Documento original</h3>
+        <img id="detail-obituary-img" alt="Documento histórico" class="w-full rounded-lg border border-[var(--border)]" />
+      </div>
+
+      <div class="space-y-1.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Notas y contexto</h3>
+        <p id="detail-notes" class="text-xs sm:text-sm text-[var(--foreground)] leading-relaxed whitespace-pre-line"></p>
+      </div>
+
+      <div id="detail-links-wrap" class="space-y-1.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Vínculos familiares</h3>
+        <div id="detail-family-links" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <div id="detail-sources-wrap" class="space-y-1.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Fuentes documentales</h3>
+        <ul id="detail-sources" class="space-y-1.5 text-xs"></ul>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--card-border)]">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="detail-edit-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+            Editar ficha
+          </button>
+          <button id="detail-add-sibling-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">
+            + Añadir hermano/a
+          </button>
+        </div>
+        <button id="detail-delete-btn" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--error)] border border-[var(--error)] hover:opacity-80 cursor-pointer">
+          Eliminar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDICIÓN / ALTA -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edit-title">
+    <form id="edit-form" class="bg-[var(--card)] border border-[var(--border)] rounded-t-2xl sm:rounded-2xl w-full sm:max-w-xl max-h-[92vh] overflow-y-auto p-5 space-y-3.5 shadow-2xl">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+        <h2 id="edit-title" class="text-base font-bold text-[var(--foreground)]">Editar familiar</h2>
+        <button id="edit-close" type="button" aria-label="Cancelar" class="px-2.5 py-1 rounded-lg border border-[var(--border)] text-xs text-[var(--muted-foreground)] cursor-pointer">✕</button>
+      </div>
+
+      <input type="hidden" id="f-id" />
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Nombre de pila *</span>
+          <input id="f-given" type="text" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Apellidos *</span>
+          <input id="f-surnames" type="text" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Generación</span>
+          <select id="f-generation" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="4">Gen IV</option>
+            <option value="3">Gen III</option>
+            <option value="2">Gen II</option>
+            <option value="1">Gen I</option>
+          </select>
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Rama</span>
+          <select id="f-branch" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></select>
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Nivel de verificación</span>
+          <select id="f-status" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="confirmado">Confirmado (familia / registro)</option>
+            <option value="colateral">Colateral documentado</option>
+            <option value="archivo">Por completar en archivo</option>
+          </select>
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Sexo (para GEDCOM)</span>
+          <select id="f-sex" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="U">Sin especificar</option>
+            <option value="M">Hombre</option>
+            <option value="F">Mujer</option>
+          </select>
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Parentesco / Etiqueta</span>
+          <input id="f-relation" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Fechas / Estado vital</span>
+          <input id="f-vital" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Lugar / Parroquia</span>
+          <input id="f-place" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Casa familiar (opcional)</span>
+          <input id="f-house" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Cónyuge (opcional)</span>
+          <select id="f-spouse" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></select>
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-[var(--foreground)]">Estado de vida</span>
+          <select id="f-deceased" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="no">Vivo/a o sin confirmar defunción</option>
+            <option value="si">Fallecido/a (†)</option>
+          </select>
+        </label>
+        <label class="space-y-1 sm:col-span-2">
+          <span class="font-medium text-[var(--foreground)]">Progenitores (Ctrl/Cmd para elegir varios)</span>
+          <select id="f-parents" multiple size="4" class="w-full px-3 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></select>
+        </label>
+        <label class="space-y-1 sm:col-span-2">
+          <span class="font-medium text-[var(--foreground)]">Notas e historia</span>
+          <textarea id="f-notes" rows="3" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></textarea>
+        </label>
+        <label class="space-y-1 sm:col-span-2">
+          <span class="font-medium text-[var(--foreground)]">Nueva fuente documental (opcional: «Título | URL»)</span>
+          <input id="f-new-source" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
+        </label>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--card-border)]">
+        <button id="edit-cancel" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] text-[var(--foreground)] cursor-pointer">Cancelar</button>
+        <button type="submit" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">Guardar cambios</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
