@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v5';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v6';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -566,7 +566,7 @@
           return `
             <div class="space-y-3" data-gen-row="2">
               ${renderGenHeader(2, gl[2] || 'GEN II')}
-              <div class="grid items-start gap-8" style="grid-template-columns: 404px 1fr;">
+              <div class="grid items-start gap-8" style="grid-template-columns: 600px 1fr;">
                 <div class="flex flex-nowrap items-start justify-center gap-4">
                   ${leftCenter}
                 </div>
@@ -588,12 +588,34 @@
           return `
             <div class="space-y-3" data-gen-row="1">
               ${renderGenHeader(1, gl[1] || 'GEN I')}
-              <div class="grid items-start gap-8" style="grid-template-columns: 404px 1fr;">
+              <div class="grid items-start gap-8" style="grid-template-columns: 600px 1fr;">
                 <div class="flex flex-nowrap items-start justify-center gap-4">
                   ${leftKids}
                 </div>
                 <div class="flex flex-nowrap items-start justify-start gap-4">
                   ${rightExtras}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        if (ui.branch === 'materna' && g === 0) {
+          const leftGen0 = (layout[0] || [])
+            .filter(slot => slot.branch === 'all')
+            .map(slot => renderCoupleOrSingle(slot.ids))
+            .filter(Boolean)
+            .join('') + extrasForGen(0, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+          const rightGen0 = extrasForGen(0, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+          if (!leftGen0 && !rightGen0) return '';
+          return `
+            <div class="space-y-3" data-gen-row="0">
+              ${renderGenHeader(0, gl[0] || 'GEN 0')}
+              <div class="grid items-start gap-8" style="grid-template-columns: 600px 1fr;">
+                <div class="flex flex-nowrap items-start justify-center gap-4">
+                  ${leftGen0}
+                </div>
+                <div class="flex flex-nowrap items-start justify-start gap-4">
+                  ${rightGen0}
                 </div>
               </div>
             </div>
@@ -1049,7 +1071,7 @@
     document.getElementById('detail-notes').textContent = p.notes || 'Sin notas adicionales todavía.';
 
     const rels = [];
-    if (p.spouseId && byId(p.spouseId)) rels.push({ label: 'Cónyuge: ' + byId(p.spouseId).name, id: p.spouseId });
+    if (p.spouseId && byId(p.spouseId)) rels.push({ label: 'Cónyuge / Pareja: ' + byId(p.spouseId).name, id: p.spouseId });
     (p.parentIds || []).forEach(pid => {
       if (byId(pid)) rels.push({ label: 'Progenitor: ' + byId(pid).name, id: pid });
     });
@@ -1499,7 +1521,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=5', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=6', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;

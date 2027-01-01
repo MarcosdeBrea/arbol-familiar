@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer" />
   <title>Visor genealógico cifrado</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Ccircle cx='32' cy='20' r='7' fill='%23fff'/%3E%3Ccircle cx='18' cy='46' r='6' fill='%23fff'/%3E%3Ccircle cx='46' cy='46' r='6' fill='%23fff'/%3E%3Cpath d='M32 27v9M18 40v-4h28v4' stroke='%23fff' stroke-width='4' fill='none'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
   <script>
     (function () {
       try {
@@ -315,8 +315,8 @@
           <input id="f-given" type="text" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
         </label>
         <label class="space-y-1">
-          <span class="font-medium text-[var(--foreground)]">Apellidos *</span>
-          <input id="f-surnames" type="text" required class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+          <span class="font-medium text-[var(--foreground)]">Apellidos</span>
+          <input id="f-surnames" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
         </label>
         <label class="space-y-1">
           <span class="font-medium text-[var(--foreground)]">Generación</span>
@@ -366,7 +366,7 @@
           <input id="f-house" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]" />
         </label>
         <label class="space-y-1">
-          <span class="font-medium text-[var(--foreground)]">Cónyuge (opcional)</span>
+          <span class="font-medium text-[var(--foreground)]">Cónyuge / Pareja (opcional)</span>
           <select id="f-spouse" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]"></select>
         </label>
         <label class="space-y-1">
@@ -397,6 +397,6 @@
     </form>
   </div>
 
-  <script src="./app.js?v=6"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>
