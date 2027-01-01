@@ -155,11 +155,36 @@
     return '';
   }
 
-  function toggleTheme() {
+  function applyTheme(mode) {
     const root = document.documentElement;
-    const isDark = root.classList.toggle('dark');
-    try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch (e) {}
+    let dark = mode === 'dark';
+    if (mode === 'auto') dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    root.classList.toggle('dark', dark);
+    document.querySelectorAll('[data-theme-opt]').forEach((b) => {
+      const on = b.getAttribute('data-theme-opt') === mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
     if (ui.activeTab === 'tree') requestAnimationFrame(updateTreeGeometry);
+  }
+
+  function setTheme(mode) {
+    try { if (mode === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, mode); } catch (e) {}
+    applyTheme(mode);
+  }
+
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
+    document.querySelectorAll('[data-theme-opt]').forEach((b) => {
+      b.addEventListener('click', () => setTheme(b.getAttribute('data-theme-opt')));
+    });
+    applyTheme(saved === 'dark' || saved === 'light' ? saved : 'auto');
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const fn = () => { let s = null; try { s = localStorage.getItem(THEME_KEY); } catch (e) {} if (s !== 'dark' && s !== 'light') applyTheme('auto'); };
+      if (mq.addEventListener) mq.addEventListener('change', fn);
+    }
   }
 
   function showToast(msg) {
@@ -2002,8 +2027,6 @@
     if (btnPresent) btnPresent.addEventListener('click', () => togglePresentMode(true));
     const btnExitPresent = document.getElementById('btn-exit-present');
     if (btnExitPresent) btnExitPresent.addEventListener('click', () => togglePresentMode(false));
-    const btnPresentTheme = document.getElementById('btn-present-theme');
-    if (btnPresentTheme) btnPresentTheme.addEventListener('click', toggleTheme);
     const btnShare = document.getElementById('btn-share');
     if (btnShare) btnShare.addEventListener('click', shareLink);
     const btnMoreTools = document.getElementById('btn-more-tools');
@@ -2023,7 +2046,6 @@
       openEditModal(null, {});
     });
     document.getElementById('btn-quick-uncle').addEventListener('click', openQuickSiblingModal);
-    document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     document.getElementById('btn-copy-link').addEventListener('click', async () => {
       const shareUrl = `${window.location.origin}${window.location.pathname}#k=${encodeURIComponent(sessionKeyStr)}`;
       try {
@@ -2231,8 +2253,7 @@
     const m = h.match(/(?:^#|&)k=([^&]+)/);
     return m ? decodeURIComponent(m[1]) : '';
   }
-
-  document.getElementById('lock-theme-btn').addEventListener('click', toggleTheme);
+  initTheme();
   document.getElementById('unlock-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const val = document.getElementById('unlock-key-input').value.trim();
