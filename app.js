@@ -1,7 +1,8 @@
 (function () {
   'use strict';
 
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v6';
+  const PREV_ENC_KEY = 'viewer_state_enc_v6';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v7';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -213,6 +214,60 @@
     if (!p) return '';
     const g = String(p.givenName || p.name || '').trim();
     return g || '';
+  }
+
+  const SURNAME_PREFIXES = new Set(['de', 'del', 'da', 'do', 'dos', 'das', 'la', 'las', 'los', 'san', 'santa']);
+
+  function splitSurnames(raw) {
+    const tokens = String(raw || '').trim().split(/\s+/).filter(Boolean);
+    const out = [];
+    for (let i = 0; i < tokens.length; i++) {
+      let chunk = tokens[i];
+      while (SURNAME_PREFIXES.has(tokens[i].toLowerCase()) && i + 1 < tokens.length) {
+        i++;
+        chunk += ' ' + tokens[i];
+      }
+      out.push(chunk);
+    }
+    return out;
+  }
+
+  function firstSurnameOf(p) {
+    if (!p) return '';
+    const units = splitSurnames(p.surnames);
+    return units[0] || '';
+  }
+
+  function deduceSurnamesFromParents(parentIds) {
+    const parents = (parentIds || []).map(byId).filter(Boolean);
+    if (parents.length === 0) return '';
+    if (parents.length === 1) return firstSurnameOf(parents[0]);
+    const father = parents.find(p => p.sex === 'M');
+    const mother = parents.find(p => p.sex === 'F');
+    const maternalFirst = parents.some(p => p.childSurnameOrder === 'maternal_first');
+    let ordered;
+    if (father && mother) {
+      ordered = maternalFirst ? [mother, father] : [father, mother];
+    } else {
+      ordered = maternalFirst ? [parents[1], parents[0]] : [parents[0], parents[1]];
+    }
+    return ordered.map(firstSurnameOf).filter(Boolean).join(' ');
+  }
+
+  function applyLogicalSurnames(list) {
+    if (!Array.isArray(list)) return;
+    list.forEach(p => {
+      if (!p || p.preserveSurnameOrder || p.isGroupPlaceholder) return;
+      if (!Array.isArray(p.parentIds) || p.parentIds.length === 0) return;
+      const deduced = deduceSurnamesFromParents(p.parentIds);
+      if (!deduced) return;
+      const curUnits = splitSurnames(p.surnames);
+      const dedUnits = splitSurnames(deduced);
+      if (curUnits.length === 0 || (curUnits.length === 1 && dedUnits.length === 2 && curUnits[0].toLowerCase() === dedUnits[0].toLowerCase())) {
+        p.surnames = deduced;
+        p.name = `${p.givenName || ''} ${p.surnames}`.trim();
+      }
+    });
   }
 
   function activeLeadCount() {
@@ -1528,6 +1583,8 @@
     const protectedIds = decryptedBundle.meta.protectedIds || [];
     const isCore = protectedIds.includes(p.id);
     document.getElementById('detail-delete-btn').classList.toggle('hidden', isCore);
+    const addChildBtn = document.getElementById('detail-add-child-btn');
+    if (addChildBtn) addChildBtn.classList.toggle('hidden', p.generation <= 0);
     const editActions = document.getElementById('detail-edit-actions');
     const roHint = document.getElementById('detail-readonly-hint');
     if (editActions) editActions.classList.toggle('hidden', ui.presentMode);
@@ -1561,7 +1618,16 @@
     document.getElementById('edit-title').textContent = isNew ? 'Añadir nuevo familiar' : `Editar: ${person.name}`;
     document.getElementById('f-id').value = isNew ? '' : person.id;
     document.getElementById('f-given').value = data.givenName || '';
-    document.getElementById('f-surnames').value = data.surnames || '';
+    const fSurn = document.getElementById('f-surnames');
+    const initialParents = data.parentIds || [];
+    if (!data.surnames && initialParents.length > 0) {
+      const deduced = deduceSurnamesFromParents(initialParents);
+      fSurn.value = deduced;
+      fSurn.dataset.autoValue = deduced;
+    } else {
+      fSurn.value = data.surnames || '';
+      fSurn.dataset.autoValue = '';
+    }
     document.getElementById('f-generation').value = String(data.generation != null ? data.generation : 2);
     document.getElementById('f-branch').value = data.branch || 'materna';
     document.getElementById('f-status').value = data.status || 'confirmado';
@@ -1591,7 +1657,11 @@
     e.preventDefault();
     const id = document.getElementById('f-id').value;
     const givenName = document.getElementById('f-given').value.trim();
-    const surnames = document.getElementById('f-surnames').value.trim();
+    const parentIds = Array.from(document.getElementById('f-parents').selectedOptions).map(o => o.value);
+    let surnames = document.getElementById('f-surnames').value.trim();
+    if (!surnames && parentIds.length > 0) {
+      surnames = deduceSurnamesFromParents(parentIds);
+    }
     const fullName = `${givenName} ${surnames}`.trim();
     const rawGen = Number(document.getElementById('f-generation').value);
     const generation = Number.isNaN(rawGen) ? 2 : rawGen;
@@ -1604,7 +1674,6 @@
     const house = document.getElementById('f-house').value.trim();
     const spouseId = document.getElementById('f-spouse').value;
     const deceased = document.getElementById('f-deceased').value === 'si';
-    const parentIds = Array.from(document.getElementById('f-parents').selectedOptions).map(o => o.value);
     const notes = document.getElementById('f-notes').value.trim();
     const newSrcRaw = document.getElementById('f-new-source').value.trim();
 
@@ -2006,7 +2075,7 @@
       const p = byId(ui.selectedId);
       if (!p) return;
       openEditModal(null, {
-        surnames: p.surnames,
+        surnames: p.surnames || deduceSurnamesFromParents(p.parentIds || []),
         generation: p.generation,
         branch: p.branch,
         status: 'confirmado',
@@ -2015,6 +2084,58 @@
         relationLabel: `Hermano/a de ${p.givenName || p.name}`
       });
     });
+    const detailAddChildBtn = document.getElementById('detail-add-child-btn');
+    if (detailAddChildBtn) {
+      detailAddChildBtn.addEventListener('click', () => {
+        pendingLeadId = null;
+        const p = byId(ui.selectedId);
+        if (!p) return;
+        const sp = p.spouseId ? byId(p.spouseId) : null;
+        const parentIds = [p.id, sp ? sp.id : ''].filter(Boolean);
+        const parentsLabel = [p, sp].filter(Boolean).map(shortFirstName).join(' y ');
+        openEditModal(null, {
+          surnames: deduceSurnamesFromParents(parentIds),
+          generation: Math.max(0, p.generation - 1),
+          branch: p.branch,
+          status: 'confirmado',
+          parentIds,
+          place: p.place || '',
+          relationLabel: `Hijo/a de ${parentsLabel}`
+        });
+      });
+    }
+    const fParentsSel = document.getElementById('f-parents');
+    if (fParentsSel) {
+      fParentsSel.addEventListener('change', () => {
+        const fSurn = document.getElementById('f-surnames');
+        const cur = fSurn.value.trim();
+        if (!cur || cur === (fSurn.dataset.autoValue || '')) {
+          const selIds = Array.from(fParentsSel.selectedOptions).map(o => o.value);
+          const deduced = deduceSurnamesFromParents(selIds);
+          fSurn.value = deduced;
+          fSurn.dataset.autoValue = deduced;
+        }
+      });
+    }
+    const btnDeduce = document.getElementById('btn-deduce-surnames');
+    if (btnDeduce) {
+      btnDeduce.addEventListener('click', () => {
+        const selIds = Array.from(document.getElementById('f-parents').selectedOptions).map(o => o.value);
+        if (selIds.length === 0) {
+          showToast('Selecciona primero uno o dos progenitores.');
+          return;
+        }
+        const deduced = deduceSurnamesFromParents(selIds);
+        if (!deduced) {
+          showToast('Los progenitores seleccionados aún no tienen apellidos.');
+          return;
+        }
+        const fSurn = document.getElementById('f-surnames');
+        fSurn.value = deduced;
+        fSurn.dataset.autoValue = deduced;
+        showToast(`Apellidos sugeridos: ${deduced}`);
+      });
+    }
     document.getElementById('detail-delete-btn').addEventListener('click', () => {
       if (ui.selectedId) deletePerson(ui.selectedId);
     });
@@ -2049,7 +2170,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=6', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=7', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
@@ -2069,7 +2190,22 @@
       decryptedBundle = data;
 
       const storedPeople = await decryptLocal(LOCAL_ENC_KEY);
-      people = Array.isArray(storedPeople) && storedPeople.length > 0 ? storedPeople : clone(data.people);
+      if (Array.isArray(storedPeople) && storedPeople.length > 0) {
+        people = storedPeople;
+      } else {
+        people = clone(data.people);
+        const prevPeople = await decryptLocal(PREV_ENC_KEY);
+        if (Array.isArray(prevPeople)) {
+          const existingIds = new Set(people.map(p => p.id));
+          prevPeople.forEach(x => {
+            if (x && typeof x.id === 'string' && x.id.startsWith('u_') && !existingIds.has(x.id)) {
+              people.push(x);
+              existingIds.add(x.id);
+            }
+          });
+        }
+      }
+      applyLogicalSurnames(people);
       const storedLeads = await decryptLocal(LOCAL_LEADS_KEY);
       leadsState = storedLeads && typeof storedLeads === 'object'
         ? { dismissed: storedLeads.dismissed || {}, added: storedLeads.added || {} }
