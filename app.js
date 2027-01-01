@@ -421,6 +421,52 @@
     return hay.includes(q);
   }
 
+  const SUB_BRANCH_COLORS = {
+    n2_6: '#7c3aed',  // Alfonso - Violeta
+    n2_10: '#db2777', // Mª del Pilar - Rosa
+    n2_7: '#059669',  // Demetrio - Esmeralda
+    n2_11: '#ea580c', // Evelio - Naranja
+    n2_8: '#4f46e5',  // Mª del Carmen - Índigo
+    n2_15: '#0284c7', // Mª Trinidad - Cian
+    n2_16: '#65a30d', // Mª Isabel - Oliva
+    n2_9: '#c026d3',  // Mª de la Paz - Fucsia
+    n3_15: '#0d9488', // Manuel Otero Suárez - Teal
+    n3_18: '#d97706'  // Víctor Guerreiro Quintás - Ámbar
+  };
+  function subBranchAccent(p, depth) {
+    if (!p) return 'var(--branch-tronco)';
+    if (SUB_BRANCH_COLORS[p.id]) return SUB_BRANCH_COLORS[p.id];
+    const d = depth || 0;
+    if (d < 5 && Array.isArray(p.parentIds) && p.parentIds.length > 0) {
+      for (let i = 0; i < p.parentIds.length; i++) {
+        const par = byId(p.parentIds[i]);
+        if (par) {
+          const hit = subBranchAccent(par, d + 1);
+          if (hit && !hit.startsWith('var(')) return hit;
+        }
+      }
+    }
+    if (d === 0 && p.spouseId) {
+      const sp = byId(p.spouseId);
+      if (sp) {
+        const hit = subBranchAccent(sp, 1);
+        if (hit && !hit.startsWith('var(')) return hit;
+      }
+    }
+    if (p.branch === 'paterna') return 'var(--branch-paterna)';
+    if (p.branch === 'materna') return 'var(--branch-materna)';
+    return 'var(--branch-tronco)';
+  }
+  function coupleAccent(list) {
+    for (let i = 0; i < list.length; i++) {
+      const col = subBranchAccent(list[i]);
+      if (col && !col.startsWith('var(')) return col;
+    }
+    if (list.some(p => p.branch === 'tronco')) return 'var(--branch-tronco)';
+    if (list.some(p => p.branch === 'paterna')) return 'var(--branch-paterna)';
+    return 'var(--branch-materna)';
+  }
+
   function branchClass(p) {
     if (!p) return '';
     if (p.branch === 'paterna') return 'card-branch-paterna';
@@ -457,7 +503,7 @@
     return `
       <div class="relative flex flex-col shrink-0">
         <button type="button" data-person-id="${esc(p.id)}"
-          class="tree-card ${cardStyle} ${dimClass} w-[176px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-2.5 space-y-1 cursor-pointer"
+          style="--card-accent:${subBranchAccent(p)};" class="tree-card card-sub-accent ${cardStyle} ${dimClass} w-[176px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-2.5 space-y-1 cursor-pointer"
           aria-label="Ver ficha de ${esc(p.name)}">
           <div class="text-xs font-bold leading-snug text-[var(--foreground)]">${esc(p.name)}${deathMark}</div>
           <div class="flex flex-wrap items-center gap-1">
@@ -482,7 +528,7 @@
     if (present.length === 0) return '';
     if (present.length === 2 && (present[0].spouseId === present[1].id || present[1].spouseId === present[0].id)) {
       return `
-        <div class="couple-box ${coupleBranchClass(present)} inline-flex shrink-0 items-stretch justify-center gap-2 p-2 rounded-xl border border-[var(--card-border)]">
+        <div style="--card-accent:${coupleAccent(present)};" class="couple-box couple-sub-accent ${coupleBranchClass(present)} inline-flex shrink-0 items-stretch justify-center gap-2 p-2 rounded-xl border border-[var(--card-border)]">
           ${buildCard(present[0])}
           <div class="flex items-center justify-center w-4 text-xs font-bold text-[var(--primary)] select-none shrink-0" aria-hidden="true">×</div>
           ${buildCard(present[1])}
@@ -532,7 +578,7 @@
         const aliveCount = bucket.length - deceasedCount;
         const summaryText = deceasedCount > 0 ? `${aliveCount} vivos · ${deceasedCount} †` : `${bucket.length}`;
         parts.push(`
-          <div data-sibling-group="${esc(pk)}" class="inline-flex flex-col shrink-0 rounded-xl border border-[var(--border)] ${coupleBranchClass(bucket)} p-3 gap-2.5">
+          <div data-sibling-group="${esc(pk)}" style="--card-accent:${coupleAccent(bucket)};" class="couple-sub-accent inline-flex flex-col shrink-0 rounded-xl border border-[var(--border)] ${coupleBranchClass(bucket)} p-3 gap-2.5">
             <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
               <span class="text-xs font-bold text-[var(--foreground)]">Hermanos/as ${sharedSurnames ? esc(sharedSurnames) + ' ' : ''}(${bucket.length})</span>
               <span class="text-xs text-[var(--muted-foreground)] whitespace-nowrap">${esc(summaryText)}</span>
@@ -883,12 +929,12 @@
 
     return `
       <button type="button" data-mob-jump-id="${esc(p.id)}"
-        class="tree-card ${cardTone} w-full h-full min-h-[68px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-2.5 flex flex-col gap-1.5 cursor-pointer"
+        style="--card-accent:${subBranchAccent(p)};" class="tree-card card-sub-accent ${cardTone} w-full h-full min-h-[68px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-2.5 flex flex-col gap-1.5 cursor-pointer"
         aria-label="Ver ficha de ${esc(p.name)}">
         <div class="flex items-start gap-2 min-w-0">
           <span class="avatar-monogram ${avatarClass(p)} ${avSize}" aria-hidden="true">${esc(personInitials(p))}</span>
           <div class="min-w-0 flex-1">
-            <div class="text-[13px] font-bold leading-snug text-[var(--foreground)] mob-clamp-2">${esc(p.name)}${death}</div>
+            <div class="mob-person-name text-[13px] font-bold leading-snug text-[var(--foreground)] mob-clamp-2">${esc(p.name)}${death}</div>
             <div class="flex items-center gap-1.5 mt-0.5">
               <span class="w-1.5 h-1.5 rounded-full shrink-0 ${statusDot}" aria-hidden="true"></span>
               <span class="text-[11px] text-[var(--muted-foreground)] truncate">${esc(subLabel)}</span>
@@ -1036,7 +1082,7 @@
             : '';
 
           htmlParts.push(`
-            <div class="rounded-2xl border border-[var(--border)] bg-[var(--content)] p-2.5 space-y-2">
+            <div style="--card-accent:${coupleAccent([a, b])};" class="couple-sub-accent rounded-2xl border border-[var(--border)] bg-[var(--content)] p-2.5 space-y-2">
               <div class="relative grid grid-cols-2 gap-2 items-stretch">
                 ${buildMobilePersonTile(a, true)}
                 <span class="couple-join-badge" aria-hidden="true">×</span>
@@ -1250,6 +1296,7 @@
         families.set(key, {
           gen: child.generation,
           branch: child.branch || 'tronco',
+          accent: subBranchAccent(child),
           parents: visibleParents,
           children: []
         });
@@ -1288,7 +1335,7 @@
       list.forEach((fam, idx) => {
         const hasConfirmed = fam.children.some(c => c.p.status === 'confirmado');
         const hasColateral = fam.children.some(c => c.p.status === 'colateral');
-        const trunkColor = hasConfirmed ? branchStrokeColor(fam.branch) : (hasColateral ? 'var(--warning)' : 'var(--muted-foreground)');
+        const trunkColor = hasConfirmed ? (fam.accent || branchStrokeColor(fam.branch)) : (hasColateral ? 'var(--warning)' : 'var(--muted-foreground)');
         const trunkDash = hasConfirmed ? '' : 'stroke-dasharray="5 4"';
 
         let trunkX;
@@ -1987,10 +2034,21 @@
         renderTree();
       });
     });
-    document.getElementById('tree-search').addEventListener('input', (e) => {
+    const searchEl = document.getElementById('tree-search');
+    const clearSearchEl = document.getElementById('btn-clear-search');
+    searchEl.addEventListener('input', (e) => {
       ui.search = e.target.value;
+      if (clearSearchEl) clearSearchEl.classList.toggle('hidden', !ui.search.trim());
       renderTree();
     });
+    if (clearSearchEl) {
+      clearSearchEl.addEventListener('click', () => {
+        ui.search = '';
+        searchEl.value = '';
+        clearSearchEl.classList.add('hidden');
+        renderTree();
+      });
+    }
     function setActiveZoomBtn(mode) {
       document.querySelectorAll('.zoom-btn').forEach(b => {
         const isActive = b.getAttribute('data-zoom') === mode;
@@ -2298,7 +2356,17 @@
 
       document.getElementById('lock-screen').classList.add('hidden');
       document.getElementById('app-root').classList.remove('hidden');
-      if (lockedReadOnly) ui.presentMode = true;
+      if (lockedReadOnly) {
+        ui.presentMode = true;
+        document.body.classList.add('ro-senior');
+        const guide = document.getElementById('ro-senior-guide');
+        if (guide) guide.classList.remove('hidden');
+        const kicker = document.getElementById('present-mode-kicker');
+        if (kicker) kicker.textContent = 'Árbol Familiar · Solo lectura';
+        try {
+          if (!localStorage.getItem(THEME_KEY)) applyTheme('light');
+        } catch (e) {}
+      }
       bindAppListeners();
       renderHeaderAndStatic();
       renderAll();
@@ -2321,6 +2389,7 @@
     return /(?:^#|&)(?:ro|ver)=1(?:&|$)/.test(h);
   }
   const lockedReadOnly = isReadOnlyHash();
+  if (lockedReadOnly) ui.treeView = 'mobile';
   initTheme();
   document.getElementById('unlock-form').addEventListener('submit', (e) => {
     e.preventDefault();
