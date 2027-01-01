@@ -1,9 +1,9 @@
 (function () {
   'use strict';
 
-  const PREV_ENC_KEY = 'viewer_state_enc_v8';
-  const PREV_ENC_KEY2 = 'viewer_state_enc_v7';
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v9';
+  const PREV_ENC_KEY = 'viewer_state_enc_v9';
+  const PREV_ENC_KEY2 = 'viewer_state_enc_v8';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v10';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -592,7 +592,7 @@
       const g3Pat = (layout[3] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g3Mat = (layout[3] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g3PatExt = renderSiblingGroupOrCards(extrasForGen(3, 'paterna'), 2);
-      const g3MatExt = extrasForGen(3, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g3MatExt = renderSiblingGroupOrCards(extrasForGen(3, 'materna'), 2);
       const g3TrExt = extrasForGen(3, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
 
       html += `
@@ -2193,7 +2193,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=9', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=10', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
