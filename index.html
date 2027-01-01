@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer" />
   <title>Visor genealógico cifrado</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Ccircle cx='32' cy='20' r='7' fill='%23fff'/%3E%3Ccircle cx='18' cy='46' r='6' fill='%23fff'/%3E%3Ccircle cx='46' cy='46' r='6' fill='%23fff'/%3E%3Cpath d='M32 27v9M18 40v-4h28v4' stroke='%23fff' stroke-width='4' fill='none'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
   <script>
     (function () {
       try {
@@ -188,12 +188,17 @@
             </div>
           </div>
 
-          <!-- Leyenda compacta en móvil / completa en escritorio -->
+          <!-- Leyenda de ramas y estados -->
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-[var(--muted-foreground)] pt-1.5 border-t border-[var(--card-border)]">
+            <span class="font-semibold text-[var(--foreground)]">Ramas:</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--branch-paterna)"></span>Paterna</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--branch-tronco)"></span>Tronco común</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--branch-materna)"></span>Materna</span>
+            <span class="text-[var(--border)]">|</span>
             <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>Confirmado</span>
             <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>Colateral</span>
             <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full border border-dashed border-[var(--muted-foreground)]"></span>Por nombrar</span>
-            <span class="hidden sm:inline ml-auto text-xs text-[var(--muted-foreground)]">Pulsa una tarjeta para ver su ficha y navegar por la familia</span>
+            <span class="hidden sm:inline ml-auto text-xs text-[var(--muted-foreground)]">Pulsa una tarjeta para ver su ficha</span>
           </div>
 
           <!-- Contenedor de Vista Móvil -->
@@ -454,6 +459,6 @@
     </form>
   </div>
 
-  <script src="./app.js?v=29"></script>
+  <script src="./app.js?v=30"></script>
 </body>
 </html>

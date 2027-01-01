@@ -326,7 +326,10 @@
       if (!btn) return;
       const full = m.branchLabels[key] || key;
       const short = key === 'all' ? 'Todo' : shortBranchLabel(full).replace(/^Rama\s+/i, '');
-      btn.innerHTML = `<span class="sm:hidden">${esc(short)}</span><span class="hidden sm:inline">${esc(full)}</span>`;
+      const dot = key === 'paterna'
+        ? '<span class="inline-block w-2 h-2 rounded-full mr-1.5 align-middle" style="background:var(--branch-paterna)"></span>'
+        : (key === 'materna' ? '<span class="inline-block w-2 h-2 rounded-full mr-1.5 align-middle" style="background:var(--branch-materna)"></span>' : '');
+      btn.innerHTML = `${dot}<span class="sm:hidden">${esc(short)}</span><span class="hidden sm:inline">${esc(full)}</span>`;
     });
 
     const branchSel = document.getElementById('f-branch');
@@ -418,12 +421,30 @@
     return hay.includes(q);
   }
 
+  function branchClass(p) {
+    if (!p) return '';
+    if (p.branch === 'paterna') return 'card-branch-paterna';
+    if (p.branch === 'materna') return 'card-branch-materna';
+    return 'card-branch-tronco';
+  }
+  function coupleBranchClass(list) {
+    if (list.some(p => p.branch === 'tronco')) return 'couple-branch-tronco';
+    if (list.some(p => p.branch === 'paterna')) return 'couple-branch-paterna';
+    if (list.some(p => p.branch === 'materna')) return 'couple-branch-materna';
+    return '';
+  }
+  function branchStrokeColor(branch) {
+    if (branch === 'paterna') return 'var(--branch-paterna)';
+    if (branch === 'materna') return 'var(--branch-materna)';
+    return 'var(--branch-tronco)';
+  }
+
   function buildCard(p) {
     const hit = matchesSearch(p);
     const dimClass = ui.search.trim() && !hit ? 'opacity-30' : '';
     const cardStyle = p.isProband
-      ? 'card-proband'
-      : (p.status === 'confirmado' ? 'card-confirmado' : (p.status === 'colateral' ? 'card-colateral' : 'card-archivo'));
+      ? 'card-proband ' + branchClass(p)
+      : (branchClass(p) + (p.status === 'archivo' ? ' card-archivo' : ''));
     const deathMark = p.deceased && !String(p.name).includes('†') ? ' <span class="text-[var(--muted-foreground)]" title="Fallecido/a">†</span>' : '';
     const houseLower = String(decryptedBundle.meta.houseName || '').toLowerCase();
     const houseTag = p.house && houseLower && String(p.house).toLowerCase().includes(houseLower.split(' ').pop())
@@ -461,7 +482,7 @@
     if (present.length === 0) return '';
     if (present.length === 2 && (present[0].spouseId === present[1].id || present[1].spouseId === present[0].id)) {
       return `
-        <div class="couple-box inline-flex shrink-0 items-stretch justify-center gap-2 p-2 rounded-xl border border-[var(--card-border)]" style="background: color-mix(in srgb, var(--card) 45%, transparent);">
+        <div class="couple-box ${coupleBranchClass(present)} inline-flex shrink-0 items-stretch justify-center gap-2 p-2 rounded-xl border border-[var(--card-border)]">
           ${buildCard(present[0])}
           <div class="flex items-center justify-center w-4 text-xs font-bold text-[var(--primary)] select-none shrink-0" aria-hidden="true">×</div>
           ${buildCard(present[1])}
@@ -511,7 +532,7 @@
         const aliveCount = bucket.length - deceasedCount;
         const summaryText = deceasedCount > 0 ? `${aliveCount} vivos · ${deceasedCount} †` : `${bucket.length}`;
         parts.push(`
-          <div data-sibling-group="${esc(pk)}" class="inline-flex flex-col shrink-0 rounded-xl border border-[var(--border)] bg-[var(--content)] p-3 gap-2.5">
+          <div data-sibling-group="${esc(pk)}" class="inline-flex flex-col shrink-0 rounded-xl border border-[var(--border)] ${coupleBranchClass(bucket)} p-3 gap-2.5">
             <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
               <span class="text-xs font-bold text-[var(--foreground)]">Hermanos/as ${sharedSurnames ? esc(sharedSurnames) + ' ' : ''}(${bucket.length})</span>
               <span class="text-xs text-[var(--muted-foreground)] whitespace-nowrap">${esc(summaryText)}</span>
@@ -846,8 +867,8 @@
   function buildMobilePersonTile(p, compact) {
     const death = p.deceased && !String(p.name).includes('†') ? ' <span class="text-[var(--muted-foreground)] font-normal">†</span>' : '';
     const cardTone = p.isProband
-      ? 'card-proband'
-      : (p.status === 'confirmado' ? 'card-confirmado' : (p.status === 'colateral' ? 'card-colateral' : 'card-archivo'));
+      ? 'card-proband ' + branchClass(p)
+      : (branchClass(p) + (p.status === 'archivo' ? ' card-archivo' : ''));
     const statusDot = p.status === 'confirmado'
       ? 'bg-[var(--success)]'
       : (p.status === 'colateral' ? 'bg-[var(--warning)]' : 'border border-dashed border-[var(--muted-foreground)]');
@@ -1228,6 +1249,7 @@
       if (!families.has(key)) {
         families.set(key, {
           gen: child.generation,
+          branch: child.branch || 'tronco',
           parents: visibleParents,
           children: []
         });
@@ -1266,7 +1288,7 @@
       list.forEach((fam, idx) => {
         const hasConfirmed = fam.children.some(c => c.p.status === 'confirmado');
         const hasColateral = fam.children.some(c => c.p.status === 'colateral');
-        const trunkColor = hasConfirmed ? 'var(--primary)' : (hasColateral ? 'var(--warning)' : 'var(--muted-foreground)');
+        const trunkColor = hasConfirmed ? branchStrokeColor(fam.branch) : (hasColateral ? 'var(--warning)' : 'var(--muted-foreground)');
         const trunkDash = hasConfirmed ? '' : 'stroke-dasharray="5 4"';
 
         let trunkX;
@@ -1276,7 +1298,7 @@
           const pLeft = sortedP[0].r;
           const pRight = sortedP[sortedP.length - 1].r;
           const yMarriage = Math.max(pLeft.bottom, pRight.bottom) + 8;
-          paths.push(`<path d="M ${pLeft.cx.toFixed(1)} ${pLeft.bottom.toFixed(1)} L ${pLeft.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${pRight.bottom.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="1.8" stroke-opacity="0.72" ${trunkDash} />`);
+          paths.push(`<path d="M ${pLeft.cx.toFixed(1)} ${pLeft.bottom.toFixed(1)} L ${pLeft.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${pRight.bottom.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="2.1" stroke-opacity="0.8" ${trunkDash} />`);
           trunkX = (pLeft.cx + pRight.cx) / 2;
           trunkStartY = yMarriage;
         } else {
