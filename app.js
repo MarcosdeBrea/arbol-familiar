@@ -1,8 +1,9 @@
 (function () {
   'use strict';
 
-  const PREV_ENC_KEY = 'viewer_state_enc_v6';
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v7';
+  const PREV_ENC_KEY = 'viewer_state_enc_v7';
+  const PREV_ENC_KEY2 = 'viewer_state_enc_v6';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v8';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -470,7 +471,7 @@
     return present.map(p => `<div class="inline-flex shrink-0 items-stretch">${buildCard(p)}</div>`).join('');
   }
 
-  function renderSiblingGroupOrCards(list) {
+  function renderSiblingGroupOrCards(list, cols = 3) {
     const seen = new Set();
     const filtered = [];
     list.forEach(p => {
@@ -512,7 +513,7 @@
               <span class="text-xs font-bold text-[var(--foreground)]">Hermanos/as ${sharedSurnames ? esc(sharedSurnames) + ' ' : ''}(${bucket.length})</span>
               <span class="text-xs text-[var(--muted-foreground)] whitespace-nowrap">${esc(summaryText)}</span>
             </div>
-            <div class="grid grid-cols-3 gap-2.5">
+            <div class="grid ${cols === 2 ? 'grid-cols-2' : 'grid-cols-3'} gap-2.5">
               ${bucket.map(buildCard).join('')}
             </div>
           </div>
@@ -590,7 +591,7 @@
 
       const g3Pat = (layout[3] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g3Mat = (layout[3] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
-      const g3PatExt = extrasForGen(3, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g3PatExt = renderSiblingGroupOrCards(extrasForGen(3, 'paterna'), 2);
       const g3MatExt = extrasForGen(3, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
       const g3TrExt = extrasForGen(3, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
 
@@ -2192,7 +2193,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=7', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=8', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
@@ -2216,7 +2217,7 @@
         people = storedPeople;
       } else {
         people = clone(data.people);
-        const prevPeople = await decryptLocal(PREV_ENC_KEY);
+        const prevPeople = (await decryptLocal(PREV_ENC_KEY)) || (await decryptLocal(PREV_ENC_KEY2));
         if (Array.isArray(prevPeople)) {
           const existingIds = new Set(people.map(p => p.id));
           prevPeople.forEach(x => {
