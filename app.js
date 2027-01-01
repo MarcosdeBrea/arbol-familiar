@@ -527,25 +527,61 @@
       `;
     } else {
       html = [5, 4, 3, 2, 1].map(g => {
-        const blocks = [];
-        if (g === 2 && ui.branch === 'materna') {
-          (layout[2] || []).forEach(slot => {
-            if (slot.branch === 'all') blocks.push(renderCoupleOrSingle(slot.ids));
-          });
+        if (ui.branch === 'materna' && g === 2) {
+          const leftCenter = (layout[2] || [])
+            .filter(slot => slot.branch === 'all')
+            .map(slot => renderCoupleOrSingle(slot.ids))
+            .filter(Boolean)
+            .join('') + extrasForGen(2, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
           const matCore = (layout[2] || [])
             .filter(s => s.branch === 'materna')
             .reduce((acc, s) => acc.concat(s.ids.map(byId).filter(Boolean)), []);
-          const matExt = extrasForGen(2, 'all');
-          const matHtml = renderSiblingGroupOrCards(matCore.concat(matExt));
-          if (matHtml) blocks.push(matHtml);
-        } else {
-          (layout[g] || []).forEach(slot => {
-            if (slot.branch === 'all' || ui.branch === slot.branch) {
-              blocks.push(renderCoupleOrSingle(slot.ids));
-            }
-          });
-          extrasForGen(g, 'all').forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
+          const rightSibs = renderSiblingGroupOrCards(matCore.concat(extrasForGen(2, 'materna')));
+          if (!leftCenter && !rightSibs) return '';
+          return `
+            <div class="space-y-3" data-gen-row="2">
+              ${renderGenHeader(2, gl[2] || 'GEN II')}
+              <div class="grid items-start gap-8" style="grid-template-columns: 404px 1fr;">
+                <div class="flex flex-nowrap items-start justify-center gap-4">
+                  ${leftCenter}
+                </div>
+                <div class="flex flex-nowrap items-start justify-start gap-4">
+                  ${rightSibs}
+                </div>
+              </div>
+            </div>
+          `;
         }
+        if (ui.branch === 'materna' && g === 1) {
+          const leftKids = (layout[1] || [])
+            .filter(slot => slot.branch === 'all')
+            .map(slot => renderCoupleOrSingle(slot.ids))
+            .filter(Boolean)
+            .join('') + extrasForGen(1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+          const rightExtras = extrasForGen(1, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+          if (!leftKids && !rightExtras) return '';
+          return `
+            <div class="space-y-3" data-gen-row="1">
+              ${renderGenHeader(1, gl[1] || 'GEN I')}
+              <div class="grid items-start gap-8" style="grid-template-columns: 404px 1fr;">
+                <div class="flex flex-nowrap items-start justify-center gap-4">
+                  ${leftKids}
+                </div>
+                <div class="flex flex-nowrap items-start justify-start gap-4">
+                  ${rightExtras}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const blocks = [];
+        (layout[g] || []).forEach(slot => {
+          if (slot.branch === 'all' || ui.branch === slot.branch) {
+            blocks.push(renderCoupleOrSingle(slot.ids));
+          }
+        });
+        extrasForGen(g, 'all').forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
         const content = blocks.filter(Boolean).join('');
         if (!content) return '';
 
