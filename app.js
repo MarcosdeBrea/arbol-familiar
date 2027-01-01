@@ -13,8 +13,20 @@
   let checks = {};
   let leadsState = { dismissed: {}, added: {} };
   let pendingLeadId = null;
+  const GEN_SHORT = {
+    5: 'Tatarabuelos',
+    4: 'Bisabuelos',
+    3: 'Abuelos',
+    2: 'Padres y Tíos',
+    1: 'Primos y Parejas',
+    0: 'Nueva Gen.'
+  };
+
   let ui = {
     activeTab: 'tree',
+    treeView: (typeof window !== 'undefined' && window.innerWidth < 768) ? 'mobile' : 'canvas',
+    presentMode: false,
+    collapsedGroups: {},
     branch: 'all',
     search: '',
     zoom: 1,
@@ -163,9 +175,44 @@
   }
 
   function statusBadgeHtml(status) {
-    if (status === 'confirmado') return '<span class="badge-confirmado text-xs font-medium px-2 py-0.5 rounded-full">Confirmado</span>';
-    if (status === 'colateral') return '<span class="badge-colateral text-xs font-medium px-2 py-0.5 rounded-full">Colateral conf.</span>';
-    return '<span class="badge-archivo text-xs font-medium px-2 py-0.5 rounded-full">Por completar</span>';
+    if (status === 'confirmado') return '<span class="badge-confirmado text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full">Confirmado</span>';
+    if (status === 'colateral') return '<span class="badge-colateral text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full">Colateral conf.</span>';
+    return '<span class="badge-archivo text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full">Por nombrar</span>';
+  }
+
+  function personInitials(p) {
+    if (!p || !p.givenName || String(p.givenName).trim().startsWith('[')) return '?';
+    const g = String(p.givenName).trim();
+    const s = String(p.surnames || '').trim();
+    const firstG = g.charAt(0).toUpperCase();
+    const firstS = s ? s.split(/\s+/)[0].charAt(0).toUpperCase() : '';
+    return (firstG + firstS) || '?';
+  }
+
+  function avatarClass(p) {
+    if (p && p.isProband) return 'avatar-tronco';
+    if (p && p.status === 'confirmado') return 'avatar-confirmado';
+    if (p && p.status === 'colateral') return 'avatar-colateral';
+    return 'avatar-archivo';
+  }
+
+  function personMapUrl(p) {
+    const srcs = (p && p.sources) || [];
+    for (let i = 0; i < srcs.length; i++) {
+      const u = safeUrl(srcs[i].url);
+      if (u && u.includes('google.com/maps')) return u;
+    }
+    return '';
+  }
+
+  function shortBranchLabel(full) {
+    return String(full || '').replace(/\s*\(.*\)$/, '').trim();
+  }
+
+  function shortFirstName(p) {
+    if (!p) return '';
+    const g = String(p.givenName || p.name || '').trim();
+    return g || '';
   }
 
   function activeLeadCount() {
@@ -190,9 +237,16 @@
     document.getElementById('btn-quick-uncle').textContent = m.quickSiblingButtonLabel;
     document.getElementById('app-footer').textContent = m.footerText;
 
-    document.querySelector('[data-branch="all"]').textContent = m.branchLabels.all;
-    document.querySelector('[data-branch="paterna"]').textContent = m.branchLabels.paterna;
-    document.querySelector('[data-branch="materna"]').textContent = m.branchLabels.materna;
+    const pTitle = document.getElementById('present-title');
+    if (pTitle) pTitle.textContent = m.title;
+
+    ['all', 'paterna', 'materna'].forEach(key => {
+      const btn = document.querySelector(`[data-branch="${key}"]`);
+      if (!btn) return;
+      const full = m.branchLabels[key] || key;
+      const short = key === 'all' ? 'Todo' : shortBranchLabel(full).replace(/^Rama\s+/i, '');
+      btn.innerHTML = `<span class="sm:hidden">${esc(short)}</span><span class="hidden sm:inline">${esc(full)}</span>`;
+    });
 
     const branchSel = document.getElementById('f-branch');
     branchSel.innerHTML = Object.entries(m.branchOptions)
@@ -249,21 +303,21 @@
     const pendingAncestors = realPeople.filter(p => p.status === 'archivo').length;
     const leadsCount = activeLeadCount();
     document.getElementById('kpi-bar').innerHTML = `
-      <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-        <div class="text-lg font-bold tabular-nums text-[var(--foreground)]">${realPeople.length}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">En el árbol</div>
+      <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-center sm:text-left">
+        <div class="text-base sm:text-lg font-bold tabular-nums leading-tight text-[var(--foreground)]">${realPeople.length}</div>
+        <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)] leading-tight"><span class="sm:hidden">Árbol</span><span class="hidden sm:inline">En el árbol</span></div>
       </div>
-      <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-        <div class="text-lg font-bold tabular-nums text-[var(--success)]">${confirmed}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Confirmados</div>
+      <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-center sm:text-left">
+        <div class="text-base sm:text-lg font-bold tabular-nums leading-tight text-[var(--success)]">${confirmed}</div>
+        <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)] leading-tight"><span class="sm:hidden">Confirm.</span><span class="hidden sm:inline">Confirmados</span></div>
       </div>
-      <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-        <div class="text-lg font-bold tabular-nums text-[var(--primary)]">${pendingAncestors}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Por nombrar</div>
+      <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-center sm:text-left">
+        <div class="text-base sm:text-lg font-bold tabular-nums leading-tight text-[var(--primary)]">${pendingAncestors}</div>
+        <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)] leading-tight"><span class="sm:hidden">Faltan</span><span class="hidden sm:inline">Por nombrar</span></div>
       </div>
-      <div class="px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
-        <div class="text-lg font-bold tabular-nums text-[var(--warning)]">${leadsCount}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">Pistas separadas</div>
+      <div class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-center sm:text-left">
+        <div class="text-base sm:text-lg font-bold tabular-nums leading-tight text-[var(--warning)]">${leadsCount}</div>
+        <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)] leading-tight"><span class="sm:hidden">Pistas</span><span class="hidden sm:inline">Pistas separadas</span></div>
       </div>
     `;
     updateLeadsTabBadge();
@@ -654,7 +708,298 @@
       });
     });
 
-    requestAnimationFrame(updateTreeGeometry);
+    syncTreeViewUI();
+    renderMobileTree();
+    if (ui.treeView === 'canvas') {
+      requestAnimationFrame(updateTreeGeometry);
+    }
+  }
+
+  function syncTreeViewUI() {
+    const mob = document.getElementById('mobile-tree-view');
+    const vp = document.getElementById('tree-viewport');
+    const zc = document.getElementById('canvas-zoom-controls');
+    if (mob) mob.classList.toggle('hidden', ui.treeView !== 'mobile');
+    if (vp) vp.classList.toggle('hidden', ui.treeView !== 'canvas');
+    if (zc) zc.classList.toggle('hidden', ui.treeView !== 'canvas');
+    document.querySelectorAll('[data-tree-view]').forEach(btn => {
+      btn.setAttribute('aria-pressed', btn.getAttribute('data-tree-view') === ui.treeView ? 'true' : 'false');
+    });
+  }
+
+  function buildMobilePersonTile(p, compact) {
+    const death = p.deceased && !String(p.name).includes('†') ? ' <span class="text-[var(--muted-foreground)] font-normal">†</span>' : '';
+    const cardTone = p.isProband
+      ? 'card-proband'
+      : (p.status === 'confirmado' ? 'card-confirmado' : (p.status === 'colateral' ? 'card-colateral' : 'card-archivo'));
+    const statusDot = p.status === 'confirmado'
+      ? 'bg-[var(--success)]'
+      : (p.status === 'colateral' ? 'bg-[var(--warning)]' : 'border border-dashed border-[var(--muted-foreground)]');
+    const houseShort = p.house && String(decryptedBundle.meta.houseName || '').toLowerCase() && String(p.house).toLowerCase().includes(String(decryptedBundle.meta.houseName).toLowerCase().split(' ').pop())
+      ? `<span class="badge-house text-[10px] px-1.5 py-0.5 rounded font-medium leading-none inline-block mt-0.5">${esc(p.house)}</span>`
+      : '';
+    const subLabel = p.deceased
+      ? (p.vital && p.vital.includes('distinta') ? p.vital : (p.relationLabel || 'Fallecido/a'))
+      : (p.relationLabel || p.vital || '');
+    const mapUrl = personMapUrl(p);
+    const avSize = compact ? 'w-7 h-7 text-[11px]' : 'w-8 h-8 text-xs';
+
+    return `
+      <button type="button" data-mob-jump-id="${esc(p.id)}"
+        class="tree-card ${cardTone} w-full h-full min-h-[68px] text-left rounded-xl bg-[var(--card)] border border-[var(--border)] p-2.5 flex flex-col gap-1.5 cursor-pointer"
+        aria-label="Ver ficha de ${esc(p.name)}">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="avatar-monogram ${avatarClass(p)} ${avSize}" aria-hidden="true">${esc(personInitials(p))}</span>
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] font-bold leading-snug text-[var(--foreground)] mob-clamp-2">${esc(p.name)}${death}</div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="w-1.5 h-1.5 rounded-full shrink-0 ${statusDot}" aria-hidden="true"></span>
+              <span class="text-[11px] text-[var(--muted-foreground)] truncate">${esc(subLabel)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1 mt-auto">
+          ${houseShort}
+          ${mapUrl ? `<span class="text-[10px] font-medium text-[var(--link)] inline-flex items-center gap-0.5">📍 Mapa</span>` : ''}
+        </div>
+      </button>
+    `;
+  }
+
+  function renderMobileTree() {
+    const container = document.getElementById('mobile-tree-view');
+    if (!container) return;
+    const layout = decryptedBundle.meta.treeLayout || {};
+    const gl = decryptedBundle.meta.genLabels || {};
+    const coreSet = new Set(decryptedBundle.coreIds || []);
+    const q = ui.search.trim().toLowerCase();
+
+    function orderedGenPeople(gen) {
+      const seen = new Set();
+      const out = [];
+      (layout[gen] || []).forEach(slot => {
+        (slot.ids || []).forEach(id => {
+          const p = byId(id);
+          if (p && !seen.has(p.id) && matchesBranch(p)) {
+            seen.add(p.id);
+            out.push(p);
+          }
+        });
+      });
+      people.forEach(p => {
+        if (p.generation === gen && !coreSet.has(p.id) && !seen.has(p.id) && matchesBranch(p)) {
+          seen.add(p.id);
+          out.push(p);
+        }
+      });
+      return out;
+    }
+
+    const activeGens = [];
+    const genSections = [];
+
+    [5, 4, 3, 2, 1, 0].forEach(g => {
+      const list = orderedGenPeople(g);
+      if (list.length === 0) return;
+
+      const units = [];
+      const used = new Set();
+      const inGenSet = new Set(list.map(p => p.id));
+
+      // 1. Group explicit couples first
+      const couplesByOrder = [];
+      const siblingsBuckets = new Map();
+      const singles = [];
+
+      list.forEach(p => {
+        if (used.has(p.id)) return;
+        const sp = p.spouseId ? byId(p.spouseId) : null;
+        if (sp && inGenSet.has(sp.id) && !used.has(sp.id) && (sp.spouseId === p.id || p.spouseId === sp.id)) {
+          used.add(p.id);
+          used.add(sp.id);
+          couplesByOrder.push({ type: 'couple', members: [p, sp] });
+        } else if (!hasOwnBranch(p) && (p.parentIds || []).length > 0) {
+          const pk = p.parentIds.slice().sort().join('|');
+          if (!siblingsBuckets.has(pk)) siblingsBuckets.set(pk, []);
+          siblingsBuckets.get(pk).push(p);
+          used.add(p.id);
+        } else {
+          used.add(p.id);
+          singles.push(p);
+        }
+      });
+
+      couplesByOrder.forEach(u => units.push(u));
+      singles.forEach(p => units.push({ type: 'single', members: [p] }));
+      siblingsBuckets.forEach((bucket, pk) => {
+        if (bucket.length >= 3) {
+          units.push({ type: 'siblingGroup', pk, members: bucket });
+        } else {
+          bucket.forEach(p => units.push({ type: 'single', members: [p] }));
+        }
+      });
+
+      const visibleUnits = q
+        ? units.filter(u => u.members.some(matchesSearch))
+        : units;
+
+      if (visibleUnits.length === 0) return;
+      activeGens.push(g);
+
+      // Separate loose singles to lay them out in a clean 2-col grid
+      const htmlParts = [];
+      let pendingSingles = [];
+      const flushSingles = () => {
+        if (pendingSingles.length === 0) return;
+        if (pendingSingles.length === 1) {
+          const p = pendingSingles[0];
+          const parents = (p.parentIds || []).map(byId).filter(Boolean);
+          const pHint = parents.length ? `<div class="text-[11px] text-[var(--muted-foreground)] px-1 mb-1">Hijo/a de ${esc(parents.map(shortFirstName).join(' y '))}</div>` : '';
+          htmlParts.push(`<div class="space-y-0.5">${pHint}${buildMobilePersonTile(p, false)}</div>`);
+        } else {
+          htmlParts.push(`<div class="grid grid-cols-2 gap-2">${pendingSingles.map(p => {
+            const parents = (p.parentIds || []).map(byId).filter(Boolean);
+            const pHint = parents.length ? `<div class="text-[10px] text-[var(--muted-foreground)] truncate px-0.5 mb-0.5">${esc(parents.map(shortFirstName).join(' × '))}</div>` : '';
+            return `<div class="flex flex-col">${pHint}${buildMobilePersonTile(p, true)}</div>`;
+          }).join('')}</div>`);
+        }
+        pendingSingles = [];
+      };
+
+      visibleUnits.forEach(u => {
+        if (u.type === 'single') {
+          pendingSingles.push(u.members[0]);
+          return;
+        }
+        flushSingles();
+
+        if (u.type === 'couple') {
+          const [a, b] = u.members;
+          const pairIds = new Set([a.id, b.id]);
+          const kids = people.filter(c => (c.parentIds || []).some(pid => pairIds.has(pid)) && matchesBranch(c));
+          const mapUrl = personMapUrl(a) || personMapUrl(b);
+          const branchKids = kids.filter(hasOwnBranch);
+          const leafKids = kids.filter(k => !hasOwnBranch(k));
+          const leafKey = [a.id, b.id].sort().join('|');
+
+          let kidsBar = '';
+          if (kids.length > 0) {
+            let chips = '';
+            if (kids.length > 4 && leafKids.length >= 3) {
+              chips = branchKids.map(k => `<button type="button" data-mob-jump-id="${esc(k.id)}" class="min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">${esc(shortFirstName(k))}${k.deceased ? ' †' : ''}</button>`).join('');
+              chips += `<button type="button" data-mob-scroll-sib="${esc(leafKey)}" class="min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--secondary)] border border-[var(--border)] text-[var(--primary)] cursor-pointer">+ ${leafKids.length} hermanos/as ↓</button>`;
+            } else {
+              chips = kids.map(k => `<button type="button" data-mob-jump-id="${esc(k.id)}" class="min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">${esc(shortFirstName(k))}${k.deceased ? ' †' : ''}</button>`).join('');
+            }
+            kidsBar = `<div class="pt-2 border-t border-[var(--card-border)] flex flex-wrap items-center gap-1.5"><span class="text-[11px] font-semibold text-[var(--muted-foreground)] mr-0.5">↓ Hijos/as:</span>${chips}</div>`;
+          }
+
+          const mapBar = mapUrl
+            ? `<a href="${esc(mapUrl)}" target="_blank" rel="noopener noreferrer" data-mob-map="1" class="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--link)] hover:border-[var(--primary)]">📍 Ver casa en Mapa ↗</a>`
+            : '';
+
+          htmlParts.push(`
+            <div class="rounded-2xl border border-[var(--border)] bg-[var(--content)] p-2.5 space-y-2">
+              <div class="relative grid grid-cols-2 gap-2 items-stretch">
+                ${buildMobilePersonTile(a, true)}
+                <span class="couple-join-badge" aria-hidden="true">×</span>
+                ${buildMobilePersonTile(b, true)}
+              </div>
+              ${(mapBar || kidsBar) ? `<div class="space-y-2">${mapBar ? `<div>${mapBar}</div>` : ''}${kidsBar}</div>` : ''}
+            </div>
+          `);
+        } else if (u.type === 'siblingGroup') {
+          const bucket = u.members;
+          const fs = bucket[0].surnames || '';
+          const surn = fs && bucket.every(p => p.surnames === fs) ? fs : '';
+          const dc = bucket.filter(p => p.deceased).length;
+          const ac = bucket.length - dc;
+          const summary = dc > 0 ? `${ac} vivos · ${dc} †` : `${bucket.length}`;
+          const isCollapsed = Boolean(ui.collapsedGroups[u.pk]) && !q;
+
+          htmlParts.push(`
+            <div data-mob-sib-group="${esc(u.pk)}" class="rounded-2xl border border-[var(--border)] bg-[var(--content)] p-2.5 space-y-2.5">
+              <button type="button" data-mob-sib-toggle="${esc(u.pk)}" aria-expanded="${isCollapsed ? 'false' : 'true'}"
+                class="w-full flex items-center justify-between gap-2 text-left pb-1.5 ${isCollapsed ? '' : 'border-b border-[var(--card-border)]'} cursor-pointer">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-[var(--foreground)]">Hermanos/as ${surn ? esc(surn) + ' ' : ''}(${bucket.length})</div>
+                  <div class="text-[11px] text-[var(--muted-foreground)]">${esc(summary)}</div>
+                </div>
+                <span class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--primary)]">${isCollapsed ? 'Ver todos ▾' : 'Plegar ▴'}</span>
+              </button>
+              <div class="${isCollapsed ? 'hidden' : 'grid grid-cols-2 sm:grid-cols-3 gap-2'}">
+                ${bucket.map(p => buildMobilePersonTile(p, true)).join('')}
+              </div>
+            </div>
+          `);
+        }
+      });
+      flushSingles();
+
+      const spine = genSections.length > 0 ? 'mobile-lineage-spine' : '';
+      const genRoman = g === 0 ? 'G0' : `G${g}`;
+      genSections.push(`
+        <section data-mob-gen="${g}" class="${spine} scroll-mt-14 space-y-2.5">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--foreground)] bg-[var(--card)] border border-[var(--border)] px-2.5 py-1 rounded-full">
+              <span class="text-[var(--primary)]">${esc(genRoman)}</span>
+              <span>${esc(GEN_SHORT[g] || ('Gen ' + g))}</span>
+            </span>
+            <span class="h-px flex-1 bg-[var(--card-border)]"></span>
+            <span class="text-[11px] text-[var(--muted-foreground)] tabular-nums">${list.length}</span>
+          </div>
+          <div class="space-y-2.5">${htmlParts.join('')}</div>
+        </section>
+      `);
+    });
+
+    if (genSections.length === 0) {
+      container.innerHTML = `<div class="p-6 text-center text-xs text-[var(--muted-foreground)] rounded-xl border border-[var(--border)] bg-[var(--background)]">No hay personas que coincidan con el filtro actual.</div>`;
+      return;
+    }
+
+    const navStrip = `
+      <div class="mob-gen-strip -mx-1 px-1 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[var(--card-border)]" aria-label="Saltar a generación">
+        ${activeGens.map(g => `
+          <button type="button" data-mob-goto="${g}" class="shrink-0 min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">
+            ${g === 0 ? 'G0' : 'G' + g} · ${esc(GEN_SHORT[g] || '')}
+          </button>
+        `).join('')}
+      </div>
+    `;
+
+    container.innerHTML = navStrip + `<div class="space-y-5 pt-1">${genSections.join('')}</div>`;
+
+    container.querySelectorAll('[data-mob-jump-id]').forEach(el => {
+      el.addEventListener('click', () => openDetail(el.getAttribute('data-mob-jump-id')));
+    });
+    container.querySelectorAll('[data-mob-goto]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const g = btn.getAttribute('data-mob-goto');
+        const target = container.querySelector(`[data-mob-gen="${g}"]`);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    container.querySelectorAll('[data-mob-sib-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pk = btn.getAttribute('data-mob-sib-toggle');
+        ui.collapsedGroups[pk] = !ui.collapsedGroups[pk];
+        renderMobileTree();
+      });
+    });
+    container.querySelectorAll('[data-mob-scroll-sib]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pk = btn.getAttribute('data-mob-scroll-sib');
+        if (ui.collapsedGroups[pk]) {
+          delete ui.collapsedGroups[pk];
+          renderMobileTree();
+        }
+        requestAnimationFrame(() => {
+          const target = container.querySelector(`[data-mob-sib-group="${CSS.escape(pk)}"]`);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+    });
   }
 
   function getOffsetRect(el, ancestor) {
@@ -690,19 +1035,36 @@
     if (rawW === 0 || rawH === 0) return;
 
     let z = ui.zoom;
+    const isNarrow = window.innerWidth < 768;
     if (ui.zoomMode === 'fit') {
-      const avail = Math.max(320, viewport.clientWidth - 4);
-      z = avail < rawW ? Math.max(0.62, Math.min(1, avail / rawW)) : 1;
+      const avail = Math.max(280, viewport.clientWidth - 4);
+      const minFit = isNarrow ? 0.20 : 0.62;
+      z = avail < rawW ? Math.max(minFit, Math.min(1, avail / rawW)) : 1;
+      ui.zoom = z;
+    } else if (ui.zoomMode === 'comfort') {
+      z = 0.78;
+      ui.zoom = z;
+    } else {
+      z = Math.max(0.20, Math.min(1.35, z));
       ui.zoom = z;
     }
 
+    const sizerW = Math.ceil(rawW * z);
+    const sizerH = Math.ceil(rawH * z);
     wrapper.style.transform = `scale(${z})`;
     wrapper.style.width = `${rawW}px`;
     wrapper.style.height = `${rawH}px`;
-    sizer.style.width = `${Math.ceil(rawW * z)}px`;
-    sizer.style.height = `${Math.ceil(rawH * z)}px`;
+    sizer.style.width = `${sizerW}px`;
+    sizer.style.height = `${sizerH}px`;
+
+    const readout = document.getElementById('zoom-readout');
+    if (readout) readout.textContent = `${Math.round(z * 100)}%`;
 
     drawLinks(rawW, rawH);
+
+    if (ui.zoomMode === 'comfort') {
+      viewport.scrollLeft = Math.max(0, Math.round((sizerW - viewport.clientWidth) / 2));
+    }
   }
 
   function drawLinks(rawW, rawH) {
@@ -975,6 +1337,30 @@
         openDetail(tr.getAttribute('data-row-id'));
       });
     });
+
+    const mobList = document.getElementById('dir-mobile-list');
+    if (mobList) {
+      mobList.innerHTML = filtered.map(p => {
+        const death = p.deceased && !p.name.includes('†') ? ' †' : '';
+        return `
+          <button type="button" data-dir-mob-id="${esc(p.id)}"
+            class="w-full text-left p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] hover:border-[var(--primary)] flex items-start gap-2.5 cursor-pointer">
+            <span class="avatar-monogram ${avatarClass(p)} w-9 h-9 text-xs mt-0.5" aria-hidden="true">${esc(personInitials(p))}</span>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-sm font-bold text-[var(--foreground)] leading-snug">${esc(p.name)}${death}</span>
+                ${statusBadgeHtml(p.status)}
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)]">Gen ${p.generation} · ${esc(p.relationLabel || p.branch)}</div>
+              ${p.place ? `<div class="text-xs text-[var(--muted-foreground)] truncate">${esc(p.place)}</div>` : ''}
+            </div>
+          </button>
+        `;
+      }).join('');
+      mobList.querySelectorAll('[data-dir-mob-id]').forEach(btn => {
+        btn.addEventListener('click', () => openDetail(btn.getAttribute('data-dir-mob-id')));
+      });
+    }
   }
 
   function renderArchives() {
@@ -1039,13 +1425,30 @@
     if (!p) return;
     ui.selectedId = id;
 
+    const av = document.getElementById('detail-avatar');
+    if (av) {
+      av.className = `avatar-monogram ${avatarClass(p)} w-11 h-11 text-sm mt-0.5`;
+      av.textContent = personInitials(p);
+    }
+
     document.getElementById('detail-badges').innerHTML = `
       ${statusBadgeHtml(p.status)}
-      <span class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">Generación ${p.generation}</span>
-      ${p.house ? `<span class="badge-house text-xs font-medium px-2 py-0.5 rounded-full">${esc(p.house)}</span>` : ''}
+      <span class="text-[11px] sm:text-xs px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">Gen ${p.generation}</span>
+      ${p.house ? `<span class="badge-house text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full">${esc(p.house)}</span>` : ''}
     `;
     document.getElementById('detail-title').textContent = p.name + (p.deceased && !p.name.includes('†') ? ' †' : '');
     document.getElementById('detail-relation').textContent = p.relationLabel || '';
+
+    const mapLink = document.getElementById('detail-map-link');
+    const mapUrl = personMapUrl(p);
+    if (mapLink) {
+      if (mapUrl) {
+        mapLink.href = mapUrl;
+        mapLink.classList.remove('hidden');
+      } else {
+        mapLink.classList.add('hidden');
+      }
+    }
 
     document.getElementById('detail-meta').innerHTML = `
       <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
@@ -1070,17 +1473,39 @@
 
     document.getElementById('detail-notes').textContent = p.notes || 'Sin notas adicionales todavía.';
 
-    const rels = [];
-    if (p.spouseId && byId(p.spouseId)) rels.push({ label: 'Cónyuge / Pareja: ' + byId(p.spouseId).name, id: p.spouseId });
-    (p.parentIds || []).forEach(pid => {
-      if (byId(pid)) rels.push({ label: 'Progenitor: ' + byId(pid).name, id: pid });
-    });
-    people.filter(c => (c.parentIds || []).includes(p.id)).forEach(c => {
-      rels.push({ label: 'Hijo/a: ' + c.name, id: c.id });
-    });
+    const parents = (p.parentIds || []).map(byId).filter(Boolean);
+    const spouse = p.spouseId ? byId(p.spouseId) : null;
+    const kids = people.filter(c => (c.parentIds || []).includes(p.id));
+    const pIdSet = new Set(p.parentIds || []);
+    const siblings = pIdSet.size > 0
+      ? people.filter(s => s.id !== p.id && !s.isGroupPlaceholder && (s.parentIds || []).some(pid => pIdSet.has(pid)))
+      : [];
+
+    const miniTile = x => `
+      <button type="button" data-jump-id="${esc(x.id)}"
+        class="min-h-[42px] w-full text-left px-2.5 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] flex items-center gap-2 cursor-pointer">
+        <span class="avatar-monogram ${avatarClass(x)} w-7 h-7 text-[11px]" aria-hidden="true">${esc(personInitials(x))}</span>
+        <span class="min-w-0 flex-1 text-xs font-semibold text-[var(--foreground)] leading-snug mob-clamp-2">${esc(x.name)}${x.deceased && !x.name.includes('†') ? ' †' : ''}</span>
+      </button>
+    `;
+
+    const sections = [];
+    if (parents.length) {
+      sections.push(`<div class="space-y-1"><div class="text-[11px] font-semibold text-[var(--muted-foreground)]">↑ Progenitores</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">${parents.map(miniTile).join('')}</div></div>`);
+    }
+    if (spouse) {
+      sections.push(`<div class="space-y-1"><div class="text-[11px] font-semibold text-[var(--muted-foreground)]">♥ Cónyuge / Pareja</div><div>${miniTile(spouse)}</div></div>`);
+    }
+    if (kids.length) {
+      sections.push(`<div class="space-y-1"><div class="text-[11px] font-semibold text-[var(--muted-foreground)]">↓ Hijos/as (${kids.length})</div><div class="grid grid-cols-2 gap-1.5">${kids.map(miniTile).join('')}</div></div>`);
+    }
+    if (siblings.length) {
+      sections.push(`<div class="space-y-1"><div class="text-[11px] font-semibold text-[var(--muted-foreground)]">↔ Hermanos/as (${siblings.length})</div><div class="flex flex-wrap gap-1.5">${siblings.map(s => `<button type="button" data-jump-id="${esc(s.id)}" class="min-h-[32px] px-2.5 py-1 rounded-full text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">${esc(shortFirstName(s))}${s.deceased ? ' †' : ''}</button>`).join('')}</div></div>`);
+    }
+
     const famWrap = document.getElementById('detail-family-links');
-    famWrap.innerHTML = rels.length
-      ? rels.map(r => `<button type="button" data-jump-id="${esc(r.id)}" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">${esc(r.label)}</button>`).join('')
+    famWrap.innerHTML = sections.length
+      ? sections.join('')
       : '<span class="text-xs text-[var(--muted-foreground)]">Sin vínculos directos cargados aún.</span>';
     famWrap.querySelectorAll('[data-jump-id]').forEach(b => {
       b.addEventListener('click', () => openDetail(b.getAttribute('data-jump-id')));
@@ -1103,6 +1528,10 @@
     const protectedIds = decryptedBundle.meta.protectedIds || [];
     const isCore = protectedIds.includes(p.id);
     document.getElementById('detail-delete-btn').classList.toggle('hidden', isCore);
+    const editActions = document.getElementById('detail-edit-actions');
+    const roHint = document.getElementById('detail-readonly-hint');
+    if (editActions) editActions.classList.toggle('hidden', ui.presentMode);
+    if (roHint) roHint.classList.toggle('hidden', !ui.presentMode);
     document.getElementById('detail-modal').classList.remove('hidden');
   }
 
@@ -1410,23 +1839,113 @@
       ui.search = e.target.value;
       renderTree();
     });
+    function setActiveZoomBtn(mode) {
+      document.querySelectorAll('.zoom-btn').forEach(b => {
+        const isActive = b.getAttribute('data-zoom') === mode;
+        b.className = isActive
+          ? 'zoom-btn min-h-[30px] px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer'
+          : 'zoom-btn min-h-[30px] px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
+      });
+    }
+
+    function togglePresentMode(on) {
+      ui.presentMode = Boolean(on);
+      if (ui.presentMode && ui.activeTab !== 'tree') switchTab('tree');
+      const panel = document.getElementById('panel-tree');
+      const topbar = document.getElementById('present-topbar');
+      if (panel) panel.classList.toggle('present-mode-active', ui.presentMode);
+      if (topbar) topbar.classList.toggle('hidden', !ui.presentMode);
+      document.body.style.overflow = ui.presentMode ? 'hidden' : '';
+      document.querySelectorAll('[data-quick-add]').forEach(el => el.classList.toggle('hidden', ui.presentMode));
+      if (ui.treeView === 'canvas') requestAnimationFrame(updateTreeGeometry);
+    }
+
+    function shareLink() {
+      const shareUrl = `${window.location.origin}${window.location.pathname}#k=${encodeURIComponent(sessionKeyStr)}`;
+      if (navigator.share) {
+        navigator.share({ title: document.title, url: shareUrl }).catch(() => {
+          // User dismissed or share unavailable — silently ignore AbortError
+        });
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl)
+          .then(() => showToast('Enlace privado copiado al portapapeles.'))
+          .catch(() => prompt('Copia tu enlace privado:', shareUrl));
+      } else {
+        prompt('Copia tu enlace privado:', shareUrl);
+      }
+    }
+
+    document.querySelectorAll('[data-tree-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        ui.treeView = btn.getAttribute('data-tree-view');
+        syncTreeViewUI();
+        if (ui.treeView === 'canvas') requestAnimationFrame(updateTreeGeometry);
+        else renderMobileTree();
+      });
+    });
+
     document.querySelectorAll('.zoom-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const val = btn.getAttribute('data-zoom');
-        if (val === 'fit') {
-          ui.zoomMode = 'fit';
-        } else {
-          ui.zoomMode = 'manual';
-          ui.zoom = Number(val) || 1;
-        }
-        document.querySelectorAll('.zoom-btn').forEach(b => {
-          b.className = b === btn
-            ? 'zoom-btn px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer'
-            : 'zoom-btn px-2 py-1 rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer';
-        });
+        ui.zoomMode = val === 'comfort' ? 'comfort' : 'fit';
+        setActiveZoomBtn(ui.zoomMode);
         requestAnimationFrame(updateTreeGeometry);
       });
     });
+
+    document.querySelectorAll('[data-zoom-step]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const delta = Number(btn.getAttribute('data-zoom-step')) || 0;
+        ui.zoomMode = 'manual';
+        ui.zoom = Math.max(0.20, Math.min(1.35, Number((ui.zoom + delta).toFixed(2))));
+        setActiveZoomBtn('');
+        requestAnimationFrame(updateTreeGeometry);
+      });
+    });
+
+    const vp = document.getElementById('tree-viewport');
+    if (vp) {
+      let pinchStartDist = 0;
+      let pinchStartZoom = 1;
+      const touchDist = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+      vp.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          pinchStartDist = touchDist(e.touches);
+          pinchStartZoom = ui.zoom;
+        }
+      }, { passive: true });
+      vp.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          e.preventDefault();
+          const scale = touchDist(e.touches) / pinchStartDist;
+          ui.zoomMode = 'manual';
+          ui.zoom = Math.max(0.20, Math.min(1.35, Number((pinchStartZoom * scale).toFixed(3))));
+          setActiveZoomBtn('');
+          updateTreeGeometry();
+        }
+      }, { passive: false });
+      vp.addEventListener('touchend', () => { pinchStartDist = 0; }, { passive: true });
+    }
+
+    const btnPresent = document.getElementById('btn-present');
+    if (btnPresent) btnPresent.addEventListener('click', () => togglePresentMode(true));
+    const btnExitPresent = document.getElementById('btn-exit-present');
+    if (btnExitPresent) btnExitPresent.addEventListener('click', () => togglePresentMode(false));
+    const btnPresentTheme = document.getElementById('btn-present-theme');
+    if (btnPresentTheme) btnPresentTheme.addEventListener('click', toggleTheme);
+    const btnShare = document.getElementById('btn-share');
+    if (btnShare) btnShare.addEventListener('click', shareLink);
+    const btnMoreTools = document.getElementById('btn-more-tools');
+    const toolsDrawer = document.getElementById('tools-drawer');
+    if (btnMoreTools && toolsDrawer) {
+      btnMoreTools.addEventListener('click', () => {
+        const isHidden = toolsDrawer.classList.toggle('hidden');
+        btnMoreTools.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+        btnMoreTools.textContent = isHidden ? 'Más opciones ▾' : 'Más opciones ▴';
+      });
+    }
 
     document.getElementById('dir-status-filter').addEventListener('change', renderDirectory);
     document.getElementById('dir-gen-filter').addEventListener('change', renderDirectory);
@@ -1509,12 +2028,21 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        closeEditModal();
-        closeDetail();
+        const editOpen = !document.getElementById('edit-modal').classList.contains('hidden');
+        const detailOpen = !document.getElementById('detail-modal').classList.contains('hidden');
+        if (editOpen) closeEditModal();
+        else if (detailOpen) closeDetail();
+        else if (ui.presentMode) {
+          ui.presentMode = false;
+          document.getElementById('panel-tree').classList.remove('present-mode-active');
+          document.getElementById('present-topbar').classList.add('hidden');
+          document.body.style.overflow = '';
+          if (ui.treeView === 'canvas') requestAnimationFrame(updateTreeGeometry);
+        }
       }
     });
     window.addEventListener('resize', () => {
-      if (ui.activeTab === 'tree') requestAnimationFrame(updateTreeGeometry);
+      if (ui.activeTab === 'tree' && ui.treeView === 'canvas') requestAnimationFrame(updateTreeGeometry);
     });
   }
 
