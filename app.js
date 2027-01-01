@@ -1,9 +1,9 @@
 (function () {
   'use strict';
 
-  const PREV_ENC_KEY = 'viewer_state_enc_v20';
-  const PREV_ENC_KEY2 = 'viewer_state_enc_v19';
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v21';
+  const PREV_ENC_KEY = 'viewer_state_enc_v21';
+  const PREV_ENC_KEY2 = 'viewer_state_enc_v20';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v22';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -2228,7 +2228,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=21', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=22', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
