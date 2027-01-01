@@ -619,241 +619,277 @@
     `;
   }
 
-  let latestMapLayout = { w: 0, h: 0, paths: [] };
-
   function renderTree() {
     const rowsEl = document.getElementById('tree-rows');
     const gl = decryptedBundle.meta.genLabels || {};
+    const layout = decryptedBundle.meta.treeLayout || {};
+    const coreSet = new Set(decryptedBundle.coreIds || []);
 
-    const visibleList = people.filter(matchesBranch);
-    const visibleSet = new Set(visibleList.map(p => p.id));
-
-    const allGens = [5, 4, 3, 2, 1, 0, -1];
-    const activeCols = allGens.filter(g => visibleList.some(p => p.generation === g));
-    if (activeCols.length === 0) activeCols.push(4, 3, 2, 1, 0);
-
-    const COL_W = 256;
-    const COL_GAP = 64;
-    const PAD_X = 24;
-    const PAD_Y = 54;
-    const COL_X = new Map();
-    activeCols.forEach((g, idx) => COL_X.set(g, PAD_X + idx * (COL_W + COL_GAP)));
-
-    const placed = new Set();
-
-    function kidsOf(id1, id2) {
-      const s = new Set([id1, id2].filter(Boolean));
-      return visibleList.filter(p => !placed.has(p.id) && (p.parentIds || []).some(pid => s.has(pid)));
-    }
-
-    function buildUnit(personId, spouseIdOverride, extraNote, customKids) {
-      const p = byId(personId);
-      if (!p || !visibleSet.has(p.id) || placed.has(p.id)) return null;
-      placed.add(p.id);
-      let sp = null;
-      const spId = spouseIdOverride !== undefined ? spouseIdOverride : p.spouseId;
-      if (spId && visibleSet.has(spId) && !placed.has(spId)) {
-        sp = byId(spId);
-        if (sp) placed.add(sp.id);
-      }
-      let children = [];
-      if (Array.isArray(customKids)) {
-        children = customKids.filter(Boolean);
-      } else {
-        const rawKids = kidsOf(p.id, sp ? sp.id : null);
-        children = rawKids.map(k => buildUnit(k.id)).filter(Boolean);
-      }
-      return {
-        p,
-        sp,
-        accent: coupleAccent(sp ? [p, sp] : [p]),
-        extraNote: extraNote || '',
-        children
-      };
-    }
-
-    const roots = [];
-
-    if (ui.branch === 'all' || ui.branch === 'paterna') {
-      const andresKids = [];
-      if (visibleSet.has('n2_3')) {
-        andresKids.push(buildUnit('n2_3', 'n2_4'));
-      }
-      const manuelS = buildUnit('n4_1', 'n4_2', '', [
-        buildUnit('n3_1', 'n3_2', '', andresKids),
-        buildUnit('n3_6'), buildUnit('n3_7'), buildUnit('n3_8'),
-        buildUnit('n3_9'), buildUnit('n3_10'), buildUnit('n3_11')
-      ]);
-      if (manuelS) roots.push(manuelS);
-
-      const varela = buildUnit('n4_3', 'n4_4', 'Padres de Concepción Varela Sesto', [
-        buildUnit('n3_12'), buildUnit('n3_13'), buildUnit('n3_14')
-      ]);
-      if (varela) roots.push(varela);
-    }
-
-    const troncoKids = [];
-    if (visibleSet.has('n1_1')) troncoKids.push(buildUnit('n1_1', 'n1_32'));
-    if (visibleSet.has('n1_2')) troncoKids.push(buildUnit('n1_2', 'n1_5'));
-    const troncoRoot = buildUnit('n2_1', 'n2_2', 'Hijo de Andrés y Concepción · Hija de José María y Delfina', troncoKids);
-    if (troncoRoot) roots.push(troncoRoot);
-
-    const nemesio = buildUnit('n2_26', 'n2_25', 'Padres de Verónica y María Prada Martínez', [
-      buildUnit('n1_33')
-    ]);
-    if (nemesio) roots.push(nemesio);
-    const itsasne = buildUnit('n1_34');
-    if (itsasne) roots.push(itsasne);
-
-    if (ui.branch === 'all' || ui.branch === 'materna') {
-      const oteroSuarez = buildUnit('n4_5', 'n4_6', 'Padres de José María, Manuel, Santiago y Eliseo', [
-        buildUnit('n3_15'), buildUnit('n3_16'), buildUnit('n3_17')
-      ]);
-      if (oteroSuarez) roots.push(oteroSuarez);
-
-      const g2MatIds = ['n2_6','n2_10','n2_7','n2_11','n2_8','n2_15','n2_16','n2_9','n2_12','n2_13','n2_14'];
-      const jmKids = g2MatIds.map(id => buildUnit(id)).filter(Boolean);
-      const jmDelfina = buildUnit('n3_4', 'n3_5', 'Hijos de Eugenio Otero / Mª Suárez y Constantino / Felisa', jmKids);
-      if (jmDelfina) roots.push(jmDelfina);
-
-      const guerreiroQuintas = buildUnit('n4_7', 'n4_8', 'Padres de Delfina, Víctor y Beatriz', [
-        buildUnit('n3_18'), buildUnit('n3_19')
-      ]);
-      if (guerreiroQuintas) roots.push(guerreiroQuintas);
-    }
-
-    visibleList
-      .slice()
-      .sort((a, b) => b.generation - a.generation)
-      .forEach(p => {
-        if (!placed.has(p.id)) {
-          const u = buildUnit(p.id);
-          if (u) roots.push(u);
-        }
+    function extrasForGen(gen, branchFilter) {
+      return people.filter(p => {
+        if (p.generation !== gen || coreSet.has(p.id) || !matchesBranch(p)) return false;
+        if (branchFilter === 'paterna') return p.branch === 'paterna';
+        if (branchFilter === 'materna') return p.branch === 'materna';
+        if (branchFilter === 'tronco') return p.branch === 'tronco';
+        return true;
       });
-
-    const H_SINGLE = 66;
-    const H_COUPLE = 92;
-    const ROW_GAP = 14;
-    const ROOT_GAP = 28;
-
-    function nodeH(u) {
-      return u.sp ? H_COUPLE : H_SINGLE;
     }
 
-    function measure(u) {
-      const sh = nodeH(u);
-      if (!u.children || u.children.length === 0) {
-        u.subH = sh;
-        return sh;
+    let html = '';
+
+    if (ui.branch === 'all') {
+      const gen5 = people.filter(p => p.generation === 5 && matchesBranch(p));
+      if (gen5.length > 0) {
+        html += `
+          <div class="space-y-2 pb-2" data-gen-row="5">
+            ${renderGenHeader(5, gl[5] || 'GEN V')}
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${gen5.map(p => renderCoupleOrSingle([p.id])).join('')}
+            </div>
+          </div>
+        `;
       }
-      let sum = 0;
-      u.children.forEach((c, idx) => {
-        sum += measure(c) + (idx > 0 ? ROW_GAP : 0);
-      });
-      u.subH = Math.max(sh, sum);
-      return u.subH;
-    }
 
-    function assign(u, topY) {
-      const sh = nodeH(u);
-      u.x = COL_X.get(u.p.generation) ?? PAD_X;
-      u.w = COL_W;
-      u.h = sh;
-      if (!u.children || u.children.length === 0) {
-        u.y = topY + (u.subH - sh) / 2;
-        return;
-      }
-      let kidsH = 0;
-      u.children.forEach((c, idx) => {
-        kidsH += c.subH + (idx > 0 ? ROW_GAP : 0);
-      });
-      let cy = topY + Math.max(0, (u.subH - kidsH) / 2);
-      u.children.forEach(c => {
-        assign(c, cy);
-        cy += c.subH + ROW_GAP;
-      });
-      const firstMid = u.children[0].y + u.children[0].h / 2;
-      const lastMid = u.children[u.children.length - 1].y + u.children[u.children.length - 1].h / 2;
-      u.y = (firstMid + lastMid) / 2 - sh / 2;
-    }
+      const g4Pat = (layout[4] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g4Mat = (layout[4] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g4PatExt = extrasForGen(4, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g4MatExt = extrasForGen(4, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g4TrExt = extrasForGen(4, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
 
-    let curY = PAD_Y;
-    roots.forEach((r, idx) => {
-      measure(r);
-      assign(r, curY);
-      curY += r.subH + (idx < roots.length - 1 ? ROOT_GAP : 0);
-    });
-
-    const TOTAL_W = PAD_X * 2 + activeCols.length * COL_W + Math.max(0, activeCols.length - 1) * COL_GAP;
-    const TOTAL_H = Math.max(320, Math.ceil(curY + 28));
-
-    const cardsHtml = [];
-    const svgPaths = [];
-
-    function renderNodeHtml(u) {
-      const p = u.p;
-      const sp = u.sp;
-      const col = u.accent || 'var(--branch-tronco)';
-      const dim = ui.search.trim() && !matchesSearch(p) && (!sp || !matchesSearch(sp)) ? 'opacity-30' : '';
-      const pDeath = p.deceased && !String(p.name).includes('†') ? ' †' : '';
-      const spDeath = sp && sp.deceased && !String(sp.name).includes('†') ? ' †' : '';
-      const subText = u.extraNote || p.relationLabel || p.vital || '';
-      const isProbandPair = p.isProband || (sp && sp.isProband);
-
-      cardsHtml.push(`
-        <div style="left:${u.x}px;top:${u.y}px;width:${u.w}px;height:${u.h}px;--card-accent:${col};"
-          class="absolute rounded-xl border ${isProbandPair ? 'border-2 border-[var(--primary)] shadow-md' : 'border-[var(--border)]'} card-sub-accent ${dim} px-2.5 py-1.5 flex flex-col justify-center overflow-hidden">
-          <button type="button" data-person-id="${esc(p.id)}"
-            class="text-left w-full cursor-pointer hover:underline focus:outline-none"
-            aria-label="Ver ficha de ${esc(p.name)}">
-            <div class="text-xs font-bold leading-snug text-[var(--foreground)] truncate">${esc(p.name)}${pDeath}</div>
-          </button>
-          ${sp ? `
-            <button type="button" data-person-id="${esc(sp.id)}"
-              class="text-left w-full mt-0.5 cursor-pointer hover:underline focus:outline-none"
-              aria-label="Ver ficha de ${esc(sp.name)}">
-              <div class="text-[11.5px] font-semibold leading-snug text-[var(--foreground)] truncate"><span style="color:${col}" class="font-extrabold">×</span> ${esc(sp.name)}${spDeath}</div>
-            </button>
-          ` : ''}
-          <div class="text-[10px] leading-tight text-[var(--muted-foreground)] truncate mt-0.5" title="${esc(subText)}">${esc(subText)}</div>
+      html += `
+        <div class="space-y-2 pb-2" data-gen-row="4">
+          ${renderGenHeader(4, gl[4] || 'GEN IV')}
+          <div class="grid grid-cols-2 gap-12 items-start">
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g4PatExt}${g4Pat}
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g4Mat}${g4MatExt}${g4TrExt}
+            </div>
+          </div>
         </div>
-      `);
+      `;
 
-      if (u.children && u.children.length > 0) {
-        const startX = u.x + u.w;
-        const startY = u.y + u.h / 2;
-        const minChildX = Math.min(...u.children.map(ch => ch.x));
-        const busX = startX + Math.max(18, (minChildX - startX) * 0.48);
-        const firstY = u.children[0].y + u.children[0].h / 2;
-        const lastY = u.children[u.children.length - 1].y + u.children[u.children.length - 1].h / 2;
+      const g3Pat = (layout[3] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g3Mat = (layout[3] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g3PatExt = renderSiblingGroupOrCards(extrasForGen(3, 'paterna'), 2);
+      const g3MatExt = renderSiblingGroupOrCards(extrasForGen(3, 'materna'), 2);
+      const g3TrExt = extrasForGen(3, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
 
-        svgPaths.push(`<path d="M ${startX} ${startY.toFixed(1)} L ${busX.toFixed(1)} ${startY.toFixed(1)}" stroke="${col}" stroke-width="2.2" fill="none" />`);
-        if (u.children.length > 1) {
-          svgPaths.push(`<path d="M ${busX.toFixed(1)} ${firstY.toFixed(1)} L ${busX.toFixed(1)} ${lastY.toFixed(1)}" stroke="${col}" stroke-width="2.2" fill="none" />`);
-        }
-        u.children.forEach(ch => {
-          const cy = ch.y + ch.h / 2;
-          const chCol = ch.accent || col;
-          svgPaths.push(`<path d="M ${busX.toFixed(1)} ${cy.toFixed(1)} L ${ch.x} ${cy.toFixed(1)}" stroke="${chCol}" stroke-width="2.2" fill="none" />`);
-          svgPaths.push(`<circle cx="${ch.x}" cy="${cy.toFixed(1)}" r="3" fill="${chCol}" />`);
-          renderNodeHtml(ch);
-        });
+      html += `
+        <div class="space-y-2 pb-2" data-gen-row="3">
+          ${renderGenHeader(3, gl[3] || 'GEN III')}
+          <div class="grid grid-cols-2 gap-12 items-start">
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g3PatExt}${g3Pat}
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-6">
+              ${g3Mat}${g3MatExt}${g3TrExt}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const g2LeftCore = (layout[2] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g2CenterCore = (layout[2] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const matGen2CorePeople = (layout[2] || [])
+        .filter(s => s.branch === 'materna')
+        .reduce((acc, s) => acc.concat(s.ids.map(byId).filter(Boolean)), []);
+      const g2PatExt = extrasForGen(2, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g2MatExtPeople = extrasForGen(2, 'materna');
+      const g2RightHtml = renderSiblingGroupOrCards(matGen2CorePeople.concat(g2MatExtPeople));
+      const g2TrExt = renderSiblingGroupOrCards(extrasForGen(2, 'tronco'), 2);
+
+      html += `
+        <div class="space-y-2 pb-2" data-gen-row="2">
+          ${renderGenHeader(2, gl[2] || 'GEN II')}
+          <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+            <div class="flex flex-nowrap items-start justify-end gap-4">
+              ${g2PatExt}${g2LeftCore}
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-4">
+              ${g2CenterCore}${g2TrExt}
+            </div>
+            <div class="flex flex-nowrap items-start justify-start gap-4">
+              ${g2RightHtml}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const g1LeftCore = (layout[1] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g1CenterCore = (layout[1] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g1PatExt = extrasForGen(1, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g1MatExt = renderSiblingGroupOrCards(extrasForGen(1, 'materna'), 2);
+      const g1TrExt = extrasForGen(1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+
+      html += `
+        <div class="space-y-2 pb-2" data-gen-row="1">
+          ${renderGenHeader(1, gl[1] || 'GEN I')}
+          <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+            <div class="flex flex-nowrap items-start justify-end gap-4">
+              <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+                ${g1PatExt}${g1LeftCore}
+              </div>
+            </div>
+            <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+              ${g1CenterCore}${g1TrExt}
+            </div>
+            <div class="flex flex-nowrap items-start justify-start gap-4">
+              ${g1MatExt}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const g0LeftCore = (layout[0] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g0CenterCore = (layout[0] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g0RightCore = (layout[0] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g0PatExt = extrasForGen(0, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g0MatExt = renderSiblingGroupOrCards(extrasForGen(0, 'materna'), 2);
+      const g0TrExt = extrasForGen(0, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+      if (g0LeftCore || g0CenterCore || g0RightCore || g0PatExt || g0MatExt || g0TrExt) {
+        html += `
+          <div class="space-y-2 pb-2" data-gen-row="0">
+            ${renderGenHeader(0, gl[0] || 'GEN 0')}
+            <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+              <div class="flex flex-nowrap items-start justify-end gap-3">
+                ${g0PatExt}${g0LeftCore}
+              </div>
+              <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+                ${g0CenterCore}${g0TrExt}
+              </div>
+              <div class="flex flex-nowrap items-start justify-start gap-4">
+                ${g0RightCore}${g0MatExt}
+              </div>
+            </div>
+          </div>
+        `;
       }
+
+      const gm1PatExt = renderSiblingGroupOrCards(extrasForGen(-1, 'paterna'), 2);
+      const gm1MatExt = renderSiblingGroupOrCards(extrasForGen(-1, 'materna'), 2);
+      const gm1TrExt = extrasForGen(-1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+      if (gm1PatExt || gm1MatExt || gm1TrExt) {
+        html += `
+          <div class="space-y-2 pb-2" data-gen-row="-1">
+            ${renderGenHeader(-1, gl['-1'] || 'GEN -1 · HIJOS DE SOBRINOS SEGUNDOS')}
+            <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+              <div class="flex flex-nowrap items-start justify-end gap-3">
+                ${gm1PatExt}
+              </div>
+              <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+                ${gm1TrExt}
+              </div>
+              <div class="flex flex-nowrap items-start justify-start gap-4">
+                ${gm1MatExt}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    } else {
+      html = [5, 4, 3, 2, 1, 0, -1].map(g => {
+        if (ui.branch === 'materna' && g === 2) {
+          const leftCenter = (layout[2] || [])
+            .filter(slot => slot.branch === 'all')
+            .map(slot => renderCoupleOrSingle(slot.ids))
+            .filter(Boolean)
+            .join('') + extrasForGen(2, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+          const matCore = (layout[2] || [])
+            .filter(s => s.branch === 'materna')
+            .reduce((acc, s) => acc.concat(s.ids.map(byId).filter(Boolean)), []);
+          const rightSibs = renderSiblingGroupOrCards(matCore.concat(extrasForGen(2, 'materna')));
+          if (!leftCenter && !rightSibs) return '';
+          return `
+            <div class="space-y-2 pb-2" data-gen-row="2">
+              ${renderGenHeader(2, gl[2] || 'GEN II')}
+              <div class="grid items-start gap-8" style="grid-template-columns: 600px 1fr;">
+                <div class="flex flex-nowrap items-start justify-center gap-4">
+                  ${leftCenter}
+                </div>
+                <div class="flex flex-nowrap items-start justify-start gap-4">
+                  ${rightSibs}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        if (ui.branch === 'materna' && g === 1) {
+          const leftKids = (layout[1] || [])
+            .filter(slot => slot.branch === 'all')
+            .map(slot => renderCoupleOrSingle(slot.ids))
+            .filter(Boolean)
+            .join('') + extrasForGen(1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+          const rightExtras = renderSiblingGroupOrCards(extrasForGen(1, 'materna'), 2);
+          if (!leftKids && !rightExtras) return '';
+          return `
+            <div class="space-y-2 pb-2" data-gen-row="1">
+              ${renderGenHeader(1, gl[1] || 'GEN I')}
+              <div class="grid items-start gap-8" style="grid-template-columns: 600px 1fr;">
+                <div class="flex flex-nowrap items-start justify-center gap-4">
+                  ${leftKids}
+                </div>
+                <div class="flex flex-nowrap items-start justify-start gap-4">
+                  ${rightExtras}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        if (ui.branch === 'materna' && g === 0) {
+          const leftGen0 = (layout[0] || [])
+            .filter(slot => slot.branch === 'all')
+            .map(slot => renderCoupleOrSingle(slot.ids))
+            .filter(Boolean)
+            .join('') + extrasForGen(0, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+          const rightGen0 = renderSiblingGroupOrCards(extrasForGen(0, 'materna'), 2);
+          if (!leftGen0 && !rightGen0) return '';
+          return `
+            <div class="space-y-2 pb-2" data-gen-row="0">
+              ${renderGenHeader(0, gl[0] || 'GEN 0')}
+              <div class="grid items-start gap-8" style="grid-template-columns: 600px 1fr;">
+                <div class="flex flex-nowrap items-start justify-center gap-4">
+                  ${leftGen0}
+                </div>
+                <div class="flex flex-nowrap items-start justify-start gap-4">
+                  ${rightGen0}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const blocks = [];
+        (layout[g] || []).forEach(slot => {
+          if (slot.branch === 'all' || ui.branch === slot.branch) {
+            blocks.push(renderCoupleOrSingle(slot.ids));
+          }
+        });
+        extrasForGen(g, 'all').forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
+        const content = blocks.filter(Boolean).join('');
+        if (!content) return '';
+
+        return `
+          <div class="space-y-2 pb-2" data-gen-row="${g}">
+            ${renderGenHeader(g, gl[g] || ('GEN ' + g))}
+            <div class="flex flex-nowrap items-start justify-center gap-8">
+              ${content}
+            </div>
+          </div>
+        `;
+      }).join('');
     }
 
-    roots.forEach(renderNodeHtml);
-
-    const colHeadersHtml = activeCols.map(g => {
-      const label = gl[g] || (g === 0 ? 'GEN 0' : 'GEN ' + g);
-      return `<div style="left:${COL_X.get(g)}px;top:12px;width:${COL_W}px;" class="absolute text-[11px] font-bold uppercase tracking-wide text-center px-2 py-1.5 rounded-lg bg-[var(--secondary)] border border-[var(--border)] text-[var(--foreground)] truncate">${esc(label)}</div>`;
-    }).join('');
-
-    latestMapLayout = { w: TOTAL_W, h: TOTAL_H, paths: svgPaths };
-
-    rowsEl.innerHTML = `<div class="relative" style="width:${TOTAL_W}px;height:${TOTAL_H}px;">${colHeadersHtml}${cardsHtml.join('')}</div>`;
+    rowsEl.innerHTML = html;
     rowsEl.querySelectorAll('[data-person-id]').forEach(btn => {
       btn.addEventListener('click', () => openDetail(btn.getAttribute('data-person-id')));
+    });
+    rowsEl.querySelectorAll('[data-quick-add="sibling"]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openQuickSiblingModal();
+      });
     });
 
     syncTreeViewUI();
@@ -1219,13 +1255,136 @@
     const stage = document.getElementById('tree-stage');
     const svg = document.getElementById('tree-links');
     if (!stage || !svg) return;
-    const w = latestMapLayout.w || rawW || stage.scrollWidth;
-    const h = latestMapLayout.h || rawH || stage.scrollHeight;
+
+    const w = rawW || stage.scrollWidth;
+    const h = rawH || stage.scrollHeight;
     if (w === 0 || h === 0) return;
+
     svg.setAttribute('width', String(w));
     svg.setAttribute('height', String(h));
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    svg.innerHTML = (latestMapLayout.paths || []).join('');
+
+    const cardRects = {};
+    stage.querySelectorAll('[data-person-id]').forEach(el => {
+      cardRects[el.getAttribute('data-person-id')] = getOffsetRect(el, stage);
+    });
+
+    const groupRects = {};
+    const groupedPersonIds = new Set();
+    stage.querySelectorAll('[data-sibling-group]').forEach(el => {
+      const gk = el.getAttribute('data-sibling-group');
+      if (!gk) return;
+      groupRects[gk] = getOffsetRect(el, stage);
+      el.querySelectorAll('[data-person-id]').forEach(cardEl => {
+        groupedPersonIds.add(cardEl.getAttribute('data-person-id'));
+      });
+    });
+
+    // Agrupar hijos visibles por unidad familiar (padres visibles ordenados)
+    const families = new Map();
+    const addedGroupChildren = new Map();
+    people.forEach(child => {
+      if (!child.parentIds || child.parentIds.length === 0) return;
+      const cRect = cardRects[child.id];
+      if (!cRect) return;
+      const visibleParents = child.parentIds
+        .map(pid => ({ id: pid, r: cardRects[pid] }))
+        .filter(x => x.r);
+      if (visibleParents.length === 0) return;
+
+      const key = visibleParents.map(p => p.id).sort().join('|');
+      if (!families.has(key)) {
+        families.set(key, {
+          gen: child.generation,
+          branch: child.branch || 'tronco',
+          accent: subBranchAccent(child),
+          parents: visibleParents,
+          children: []
+        });
+      }
+      if (groupedPersonIds.has(child.id) && groupRects[key]) {
+        const synKey = `${key}`;
+        const existing = addedGroupChildren.get(synKey);
+        if (!existing) {
+          const entry = { p: { status: child.status }, r: groupRects[key] };
+          addedGroupChildren.set(synKey, entry);
+          families.get(key).children.push(entry);
+        } else {
+          if (child.status === 'confirmado') existing.p.status = 'confirmado';
+          else if (child.status === 'colateral' && existing.p.status !== 'confirmado') existing.p.status = 'colateral';
+        }
+      } else {
+        families.get(key).children.push({ p: child, r: cRect });
+      }
+    });
+
+    // Agrupar unidades por generación para escalonar canales horizontales sin solapamiento
+    const byGen = new Map();
+    families.forEach(fam => {
+      if (!byGen.has(fam.gen)) byGen.set(fam.gen, []);
+      byGen.get(fam.gen).push(fam);
+    });
+
+    const paths = [];
+    byGen.forEach(list => {
+      list.sort((a, b) => {
+        const ax = a.parents.reduce((s, p) => s + p.r.cx, 0) / a.parents.length;
+        const bx = b.parents.reduce((s, p) => s + p.r.cx, 0) / b.parents.length;
+        return ax - bx;
+      });
+
+      const globalMaxParentBottom = Math.max(...list.map(f => Math.max(...f.parents.map(p => p.r.bottom)) + (f.parents.length >= 2 ? 14 : 4)));
+      const globalMinChildTop = Math.min(...list.map(f => Math.min(...f.children.map(c => c.r.top))));
+      const bandTop = globalMaxParentBottom + 14;
+      const bandBottom = Math.max(bandTop + 20, globalMinChildTop - 16);
+
+      list.forEach((fam, idx) => {
+        const hasConfirmed = fam.children.some(c => c.p.status === 'confirmado');
+        const hasColateral = fam.children.some(c => c.p.status === 'colateral');
+        const trunkColor = hasConfirmed ? (fam.accent || branchStrokeColor(fam.branch)) : (hasColateral ? 'var(--warning)' : 'var(--muted-foreground)');
+        const trunkDash = hasConfirmed ? '' : 'stroke-dasharray="5 4"';
+
+        let trunkX;
+        let trunkStartY;
+        if (fam.parents.length >= 2) {
+          const sortedP = fam.parents.slice().sort((a, b) => a.r.cx - b.r.cx);
+          const pLeft = sortedP[0].r;
+          const pRight = sortedP[sortedP.length - 1].r;
+          const yMarriage = Math.max(pLeft.bottom, pRight.bottom) + 12;
+          paths.push(`<path d="M ${pLeft.cx.toFixed(1)} ${pLeft.bottom.toFixed(1)} L ${pLeft.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${yMarriage.toFixed(1)} L ${pRight.cx.toFixed(1)} ${pRight.bottom.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="2.2" stroke-opacity="0.85" ${trunkDash} />`);
+          trunkX = (pLeft.cx + pRight.cx) / 2;
+          trunkStartY = yMarriage;
+        } else {
+          trunkX = fam.parents[0].r.cx;
+          trunkStartY = fam.parents[0].r.bottom;
+        }
+
+        const t = list.length === 1 ? 0.5 : idx / (list.length - 1);
+        const midY = bandTop + t * (bandBottom - bandTop);
+
+        // Tronco vertical
+        paths.push(`<path d="M ${trunkX.toFixed(1)} ${trunkStartY.toFixed(1)} L ${trunkX.toFixed(1)} ${midY.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="1.8" stroke-opacity="0.75" ${trunkDash} />`);
+
+        // Barra horizontal de hermanos
+        const busPoints = [trunkX, ...fam.children.map(c => c.r.cx)];
+        const minX = Math.min(...busPoints);
+        const maxX = Math.max(...busPoints);
+        if (maxX - minX > 0.5) {
+          paths.push(`<path d="M ${minX.toFixed(1)} ${midY.toFixed(1)} L ${maxX.toFixed(1)} ${midY.toFixed(1)}" fill="none" stroke="${trunkColor}" stroke-width="1.8" stroke-opacity="0.75" ${trunkDash} />`);
+        }
+
+        // Bajada individual a cada hijo
+        fam.children.forEach(({ p, r }) => {
+          const isDashed = p.status === 'colateral' || p.status === 'archivo';
+          const color = p.status === 'confirmado' ? 'var(--primary)' : (p.status === 'colateral' ? 'var(--warning)' : 'var(--muted-foreground)');
+          const dashAttr = isDashed ? 'stroke-dasharray="5 4"' : '';
+          paths.push(`<path d="M ${r.cx.toFixed(1)} ${midY.toFixed(1)} L ${r.cx.toFixed(1)} ${r.top.toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.8" stroke-opacity="0.82" ${dashAttr} />`);
+          paths.push(`<circle cx="${r.cx.toFixed(1)}" cy="${r.top.toFixed(1)}" r="3" fill="${color}" />`);
+        });
+      });
+    });
+
+    svg.innerHTML = paths.join('');
   }
 
   function renderLeads() {
