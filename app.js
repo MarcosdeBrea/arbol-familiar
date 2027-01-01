@@ -620,7 +620,7 @@
       const g2PatExt = extrasForGen(2, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
       const g2MatExtPeople = extrasForGen(2, 'materna');
       const g2RightHtml = renderSiblingGroupOrCards(matGen2CorePeople.concat(g2MatExtPeople));
-      const g2TrExt = extrasForGen(2, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g2TrExt = renderSiblingGroupOrCards(extrasForGen(2, 'tronco'), 2);
 
       html += `
         <div class="space-y-3" data-gen-row="2">
