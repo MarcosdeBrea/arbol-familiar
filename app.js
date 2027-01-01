@@ -1,9 +1,9 @@
 (function () {
   'use strict';
 
-  const PREV_ENC_KEY = 'viewer_state_enc_v9';
-  const PREV_ENC_KEY2 = 'viewer_state_enc_v8';
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v10';
+  const PREV_ENC_KEY = 'viewer_state_enc_v10';
+  const PREV_ENC_KEY2 = 'viewer_state_enc_v9';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v11';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -474,8 +474,11 @@
   function renderSiblingGroupOrCards(list, cols = 3) {
     const seen = new Set();
     const filtered = [];
+    const inList = new Set(list.filter(Boolean).map(p => p.id));
     list.forEach(p => {
       if (!p || seen.has(p.id) || !matchesBranch(p)) return;
+      const sp0 = p.spouseId && byId(p.spouseId);
+      if (sp0 && inList.has(sp0.id) && (!p.parentIds || p.parentIds.length === 0) && sp0.parentIds && sp0.parentIds.length) return;
       seen.add(p.id);
       filtered.push(p);
     });
@@ -524,7 +527,7 @@
     });
 
     ungroupedCompact.forEach(p => parts.push(`<div class="inline-flex shrink-0 items-stretch">${buildCard(p)}</div>`));
-    expanded.forEach(p => parts.push(renderCoupleOrSingle([p.id])));
+    expanded.forEach(p => parts.push(renderCoupleOrSingle(p.spouseId && byId(p.spouseId) ? [p.id, p.spouseId] : [p.id])));
 
     return parts.join('');
   }
@@ -639,7 +642,7 @@
       const g1LeftCore = (layout[1] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g1CenterCore = (layout[1] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g1PatExt = extrasForGen(1, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
-      const g1MatExt = extrasForGen(1, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g1MatExt = renderSiblingGroupOrCards(extrasForGen(1, 'materna'), 2);
       const g1TrExt = extrasForGen(1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
 
       html += `
@@ -718,7 +721,7 @@
             .map(slot => renderCoupleOrSingle(slot.ids))
             .filter(Boolean)
             .join('') + extrasForGen(1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
-          const rightExtras = extrasForGen(1, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+          const rightExtras = renderSiblingGroupOrCards(extrasForGen(1, 'materna'), 2);
           if (!leftKids && !rightExtras) return '';
           return `
             <div class="space-y-3" data-gen-row="1">
@@ -2193,7 +2196,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=10', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=11', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
