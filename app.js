@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v4';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v5';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -525,8 +525,33 @@
           </div>
         </div>
       `;
+
+      const g0LeftCore = (layout[0] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g0CenterCore = (layout[0] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g0RightCore = (layout[0] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const g0PatExt = extrasForGen(0, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g0MatExt = extrasForGen(0, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g0TrExt = extrasForGen(0, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+      if (g0LeftCore || g0CenterCore || g0RightCore || g0PatExt || g0MatExt || g0TrExt) {
+        html += `
+          <div class="space-y-3" data-gen-row="0">
+            ${renderGenHeader(0, gl[0] || 'GEN 0')}
+            <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+              <div class="flex flex-nowrap items-start justify-end gap-3">
+                ${g0PatExt}${g0LeftCore}
+              </div>
+              <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+                ${g0CenterCore}${g0TrExt}
+              </div>
+              <div class="flex flex-nowrap items-start justify-start gap-4">
+                ${g0RightCore}${g0MatExt}
+              </div>
+            </div>
+          </div>
+        `;
+      }
     } else {
-      html = [5, 4, 3, 2, 1].map(g => {
+      html = [5, 4, 3, 2, 1, 0].map(g => {
         if (ui.branch === 'materna' && g === 2) {
           const leftCenter = (layout[2] || [])
             .filter(slot => slot.branch === 'all')
@@ -1086,7 +1111,7 @@
     document.getElementById('f-id').value = isNew ? '' : person.id;
     document.getElementById('f-given').value = data.givenName || '';
     document.getElementById('f-surnames').value = data.surnames || '';
-    document.getElementById('f-generation').value = String(data.generation || 2);
+    document.getElementById('f-generation').value = String(data.generation != null ? data.generation : 2);
     document.getElementById('f-branch').value = data.branch || 'materna';
     document.getElementById('f-status').value = data.status || 'confirmado';
     document.getElementById('f-sex').value = data.sex || 'U';
@@ -1117,7 +1142,8 @@
     const givenName = document.getElementById('f-given').value.trim();
     const surnames = document.getElementById('f-surnames').value.trim();
     const fullName = `${givenName} ${surnames}`.trim();
-    const generation = Number(document.getElementById('f-generation').value) || 2;
+    const rawGen = Number(document.getElementById('f-generation').value);
+    const generation = Number.isNaN(rawGen) ? 2 : rawGen;
     const branch = document.getElementById('f-branch').value;
     const status = document.getElementById('f-status').value;
     const sex = document.getElementById('f-sex').value;
@@ -1473,7 +1499,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=4', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=5', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
