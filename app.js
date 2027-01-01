@@ -6,7 +6,7 @@
   const LOCAL_ENC_KEY = 'viewer_state_enc_v25';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
-  const THEME_KEY = 'viewer_theme';
+  const THEME_KEY = /(?:^#|&)(?:ro|ver)=1(?:&|$)/.test(window.location.hash || '') ? 'viewer_ro_theme' : 'viewer_theme';
 
   let sessionKeyStr = '';
   let sessionCryptoKey = null;
@@ -180,7 +180,8 @@
     document.querySelectorAll('[data-theme-opt]').forEach((b) => {
       b.addEventListener('click', () => setTheme(b.getAttribute('data-theme-opt')));
     });
-    applyTheme(saved === 'dark' || saved === 'light' ? saved : 'auto');
+    const fallbackTheme = THEME_KEY === 'viewer_ro_theme' ? 'light' : 'auto';
+    applyTheme(saved === 'dark' || saved === 'light' ? saved : fallbackTheme);
     if (window.matchMedia) {
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
       const fn = () => { let s = null; try { s = localStorage.getItem(THEME_KEY); } catch (e) {} if (s !== 'dark' && s !== 'light') applyTheme('auto'); };
