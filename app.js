@@ -1,9 +1,9 @@
 (function () {
   'use strict';
 
-  const PREV_ENC_KEY = 'viewer_state_enc_v12';
-  const PREV_ENC_KEY2 = 'viewer_state_enc_v11';
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v13';
+  const PREV_ENC_KEY = 'viewer_state_enc_v13';
+  const PREV_ENC_KEY2 = 'viewer_state_enc_v12';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v14';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -668,7 +668,7 @@
       const g0CenterCore = (layout[0] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g0RightCore = (layout[0] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g0PatExt = extrasForGen(0, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
-      const g0MatExt = extrasForGen(0, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g0MatExt = renderSiblingGroupOrCards(extrasForGen(0, 'materna'), 2);
       const g0TrExt = extrasForGen(0, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
       if (g0LeftCore || g0CenterCore || g0RightCore || g0PatExt || g0MatExt || g0TrExt) {
         html += `
@@ -688,8 +688,30 @@
           </div>
         `;
       }
+
+      const gm1PatExt = renderSiblingGroupOrCards(extrasForGen(-1, 'paterna'), 2);
+      const gm1MatExt = renderSiblingGroupOrCards(extrasForGen(-1, 'materna'), 2);
+      const gm1TrExt = extrasForGen(-1, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
+      if (gm1PatExt || gm1MatExt || gm1TrExt) {
+        html += `
+          <div class="space-y-3" data-gen-row="-1">
+            ${renderGenHeader(-1, gl['-1'] || 'GEN -1 · BISNIETOS / GENERACIÓN SIGUIENTE')}
+            <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
+              <div class="flex flex-nowrap items-start justify-end gap-3">
+                ${gm1PatExt}
+              </div>
+              <div class="flex flex-nowrap items-start justify-center gap-4" style="min-width: 404px;">
+                ${gm1TrExt}
+              </div>
+              <div class="flex flex-nowrap items-start justify-start gap-4">
+                ${gm1MatExt}
+              </div>
+            </div>
+          </div>
+        `;
+      }
     } else {
-      html = [5, 4, 3, 2, 1, 0].map(g => {
+      html = [5, 4, 3, 2, 1, 0, -1].map(g => {
         if (ui.branch === 'materna' && g === 2) {
           const leftCenter = (layout[2] || [])
             .filter(slot => slot.branch === 'all')
@@ -743,7 +765,7 @@
             .map(slot => renderCoupleOrSingle(slot.ids))
             .filter(Boolean)
             .join('') + extrasForGen(0, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
-          const rightGen0 = extrasForGen(0, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+          const rightGen0 = renderSiblingGroupOrCards(extrasForGen(0, 'materna'), 2);
           if (!leftGen0 && !rightGen0) return '';
           return `
             <div class="space-y-3" data-gen-row="0">
@@ -882,7 +904,7 @@
     const activeGens = [];
     const genSections = [];
 
-    [5, 4, 3, 2, 1, 0].forEach(g => {
+    [5, 4, 3, 2, 1, 0, -1].forEach(g => {
       const list = orderedGenPeople(g);
       if (list.length === 0) return;
 
@@ -1613,7 +1635,7 @@
     const isCore = protectedIds.includes(p.id);
     document.getElementById('detail-delete-btn').classList.toggle('hidden', isCore);
     const addChildBtn = document.getElementById('detail-add-child-btn');
-    if (addChildBtn) addChildBtn.classList.toggle('hidden', p.generation <= 0);
+    if (addChildBtn) addChildBtn.classList.toggle('hidden', p.generation <= -1);
     const editActions = document.getElementById('detail-edit-actions');
     const roHint = document.getElementById('detail-readonly-hint');
     if (editActions) editActions.classList.toggle('hidden', ui.presentMode);
@@ -2196,7 +2218,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=13', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=14', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
