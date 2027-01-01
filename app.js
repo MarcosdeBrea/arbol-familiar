@@ -2001,16 +2001,19 @@
     }
 
     function togglePresentMode(on) {
-      ui.presentMode = Boolean(on);
+      ui.presentMode = lockedReadOnly ? true : Boolean(on);
       if (ui.presentMode && ui.activeTab !== 'tree') switchTab('tree');
       const panel = document.getElementById('panel-tree');
       const topbar = document.getElementById('present-topbar');
       if (panel) panel.classList.toggle('present-mode-active', ui.presentMode);
       if (topbar) topbar.classList.toggle('hidden', !ui.presentMode);
+      const exitBtn = document.getElementById('btn-exit-present');
+      if (exitBtn) exitBtn.classList.toggle('hidden', lockedReadOnly);
       document.body.style.overflow = ui.presentMode ? 'hidden' : '';
       document.querySelectorAll('[data-quick-add]').forEach(el => el.classList.toggle('hidden', ui.presentMode));
       if (ui.treeView === 'canvas') requestAnimationFrame(updateTreeGeometry);
     }
+    if (lockedReadOnly) togglePresentMode(true);
 
     function shareLink() {
       const shareUrl = `${window.location.origin}${window.location.pathname}#k=${encodeURIComponent(sessionKeyStr)}`;
@@ -2233,7 +2236,7 @@
         const detailOpen = !document.getElementById('detail-modal').classList.contains('hidden');
         if (editOpen) closeEditModal();
         else if (detailOpen) closeDetail();
-        else if (ui.presentMode) {
+        else if (ui.presentMode && !lockedReadOnly) {
           ui.presentMode = false;
           document.getElementById('panel-tree').classList.remove('present-mode-active');
           document.getElementById('present-topbar').classList.add('hidden');
@@ -2295,9 +2298,11 @@
 
       document.getElementById('lock-screen').classList.add('hidden');
       document.getElementById('app-root').classList.remove('hidden');
+      if (lockedReadOnly) ui.presentMode = true;
       bindAppListeners();
       renderHeaderAndStatic();
       renderAll();
+      if (lockedReadOnly) document.querySelectorAll('[data-quick-add]').forEach(el => el.classList.add('hidden'));
     } catch (e) {
       errEl.textContent = 'Clave incorrecta o archivo no válido. Comprueba que abriste el enlace privado completo.';
       errEl.classList.remove('hidden');
@@ -2311,6 +2316,11 @@
     const m = h.match(/(?:^#|&)k=([^&]+)/);
     return m ? decodeURIComponent(m[1]) : '';
   }
+  function isReadOnlyHash() {
+    const h = window.location.hash || '';
+    return /(?:^#|&)(?:ro|ver)=1(?:&|$)/.test(h);
+  }
+  const lockedReadOnly = isReadOnlyHash();
   initTheme();
   document.getElementById('unlock-form').addEventListener('submit', (e) => {
     e.preventDefault();
