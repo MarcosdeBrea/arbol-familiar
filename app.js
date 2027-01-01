@@ -1,9 +1,9 @@
 (function () {
   'use strict';
 
-  const PREV_ENC_KEY = 'viewer_state_enc_v14';
-  const PREV_ENC_KEY2 = 'viewer_state_enc_v13';
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v15';
+  const PREV_ENC_KEY = 'viewer_state_enc_v15';
+  const PREV_ENC_KEY2 = 'viewer_state_enc_v14';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v16';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -695,7 +695,7 @@
       if (gm1PatExt || gm1MatExt || gm1TrExt) {
         html += `
           <div class="space-y-3" data-gen-row="-1">
-            ${renderGenHeader(-1, gl['-1'] || 'GEN -1 · BISNIETOS / GENERACIÓN SIGUIENTE')}
+            ${renderGenHeader(-1, gl['-1'] || 'GEN -1 · HIJOS DE SOBRINOS SEGUNDOS')}
             <div class="grid items-start gap-10" style="grid-template-columns: minmax(404px, 1fr) auto minmax(404px, 1fr);">
               <div class="flex flex-nowrap items-start justify-end gap-3">
                 ${gm1PatExt}
@@ -2218,7 +2218,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=15', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=16', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
