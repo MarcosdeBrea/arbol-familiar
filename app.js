@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const LOCAL_ENC_KEY = 'viewer_state_enc_v3';
+  const LOCAL_ENC_KEY = 'viewer_state_enc_v4';
   const LOCAL_LEADS_KEY = 'viewer_leads_enc_v2';
   const LOCAL_CHK_KEY = 'viewer_checks_enc_v1';
   const THEME_KEY = 'viewer_theme';
@@ -317,10 +317,14 @@
     `;
   }
 
+  function hasOwnBranch(p) {
+    return Boolean((p.spouseId && byId(p.spouseId)) || people.some(c => (c.parentIds || []).includes(p.id)));
+  }
+
   function renderCoupleOrSingle(ids) {
     const present = ids.map(byId).filter(p => p && matchesBranch(p));
     if (present.length === 0) return '';
-    if (present.length === 2) {
+    if (present.length === 2 && (present[0].spouseId === present[1].id || present[1].spouseId === present[0].id)) {
       return `
         <div class="couple-box inline-flex shrink-0 items-stretch justify-center gap-2 p-2 rounded-xl border border-[var(--card-border)]" style="background: color-mix(in srgb, var(--card) 45%, transparent);">
           ${buildCard(present[0])}
@@ -329,7 +333,65 @@
         </div>
       `;
     }
-    return `<div class="inline-flex shrink-0 items-stretch">${buildCard(present[0])}</div>`;
+    return present.map(p => `<div class="inline-flex shrink-0 items-stretch">${buildCard(p)}</div>`).join('');
+  }
+
+  function renderSiblingGroupOrCards(list) {
+    const seen = new Set();
+    const filtered = [];
+    list.forEach(p => {
+      if (!p || seen.has(p.id) || !matchesBranch(p)) return;
+      seen.add(p.id);
+      filtered.push(p);
+    });
+    if (filtered.length === 0) return '';
+
+    const expanded = [];
+    const compactByParent = new Map();
+    const ungroupedCompact = [];
+
+    filtered.forEach(p => {
+      if (hasOwnBranch(p)) {
+        expanded.push(p);
+        return;
+      }
+      const pk = (p.parentIds || []).slice().sort().join('|');
+      if (!pk) {
+        ungroupedCompact.push(p);
+        return;
+      }
+      if (!compactByParent.has(pk)) compactByParent.set(pk, []);
+      compactByParent.get(pk).push(p);
+    });
+
+    const parts = [];
+    compactByParent.forEach((bucket, pk) => {
+      if (bucket.length >= 3) {
+        const firstSurn = bucket[0].surnames || '';
+        const sharedSurnames = firstSurn && bucket.every(p => p.surnames === firstSurn) ? firstSurn : '';
+        const deceasedCount = bucket.filter(p => p.deceased).length;
+        const aliveCount = bucket.length - deceasedCount;
+        const summaryText = deceasedCount > 0 ? `${aliveCount} vivos · ${deceasedCount} †` : `${bucket.length}`;
+        parts.push(`
+          <div data-sibling-group="${esc(pk)}" class="inline-flex flex-col shrink-0 rounded-xl border border-[var(--border)] bg-[var(--content)] p-3 gap-2.5">
+            <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
+              <span class="text-xs font-bold text-[var(--foreground)]">Hermanos/as ${sharedSurnames ? esc(sharedSurnames) + ' ' : ''}(${bucket.length})</span>
+              <span class="text-xs text-[var(--muted-foreground)] whitespace-nowrap">${esc(summaryText)}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+              ${bucket.map(buildCard).join('')}
+            </div>
+          </div>
+        `);
+      } else {
+        bucket.forEach(p => parts.push(`<div class="inline-flex shrink-0 items-stretch">${buildCard(p)}</div>`));
+      }
+    });
+
+    ungroupedCompact.forEach(p => parts.push(`<div class="inline-flex shrink-0 items-stretch">${buildCard(p)}</div>`));
+    expanded.forEach(p => parts.push(renderCoupleOrSingle([p.id])));
+
+    return parts.join('');
   }
 
   function renderGenHeader(gen, label) {
@@ -414,9 +476,12 @@
 
       const g2LeftCore = (layout[2] || []).filter(s => s.branch === 'paterna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
       const g2CenterCore = (layout[2] || []).filter(s => s.branch === 'all').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
-      const g2RightCore = (layout[2] || []).filter(s => s.branch === 'materna').map(s => renderCoupleOrSingle(s.ids)).filter(Boolean).join('');
+      const matGen2CorePeople = (layout[2] || [])
+        .filter(s => s.branch === 'materna')
+        .reduce((acc, s) => acc.concat(s.ids.map(byId).filter(Boolean)), []);
       const g2PatExt = extrasForGen(2, 'paterna').map(p => renderCoupleOrSingle([p.id])).join('');
-      const g2MatExt = extrasForGen(2, 'materna').map(p => renderCoupleOrSingle([p.id])).join('');
+      const g2MatExtPeople = extrasForGen(2, 'materna');
+      const g2RightHtml = renderSiblingGroupOrCards(matGen2CorePeople.concat(g2MatExtPeople));
       const g2TrExt = extrasForGen(2, 'tronco').map(p => renderCoupleOrSingle([p.id])).join('');
 
       html += `
@@ -430,7 +495,7 @@
               ${g2CenterCore}${g2TrExt}
             </div>
             <div class="flex flex-nowrap items-start justify-start gap-4">
-              ${g2RightCore}${g2MatExt}
+              ${g2RightHtml}
             </div>
           </div>
         </div>
@@ -463,12 +528,24 @@
     } else {
       html = [5, 4, 3, 2, 1].map(g => {
         const blocks = [];
-        (layout[g] || []).forEach(slot => {
-          if (slot.branch === 'all' || ui.branch === slot.branch) {
-            blocks.push(renderCoupleOrSingle(slot.ids));
-          }
-        });
-        extrasForGen(g, 'all').forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
+        if (g === 2 && ui.branch === 'materna') {
+          (layout[2] || []).forEach(slot => {
+            if (slot.branch === 'all') blocks.push(renderCoupleOrSingle(slot.ids));
+          });
+          const matCore = (layout[2] || [])
+            .filter(s => s.branch === 'materna')
+            .reduce((acc, s) => acc.concat(s.ids.map(byId).filter(Boolean)), []);
+          const matExt = extrasForGen(2, 'all');
+          const matHtml = renderSiblingGroupOrCards(matCore.concat(matExt));
+          if (matHtml) blocks.push(matHtml);
+        } else {
+          (layout[g] || []).forEach(slot => {
+            if (slot.branch === 'all' || ui.branch === slot.branch) {
+              blocks.push(renderCoupleOrSingle(slot.ids));
+            }
+          });
+          extrasForGen(g, 'all').forEach(ep => blocks.push(renderCoupleOrSingle([ep.id])));
+        }
         const content = blocks.filter(Boolean).join('');
         if (!content) return '';
 
@@ -563,8 +640,20 @@
       cardRects[el.getAttribute('data-person-id')] = getOffsetRect(el, stage);
     });
 
+    const groupRects = {};
+    const groupedPersonIds = new Set();
+    stage.querySelectorAll('[data-sibling-group]').forEach(el => {
+      const gk = el.getAttribute('data-sibling-group');
+      if (!gk) return;
+      groupRects[gk] = getOffsetRect(el, stage);
+      el.querySelectorAll('[data-person-id]').forEach(cardEl => {
+        groupedPersonIds.add(cardEl.getAttribute('data-person-id'));
+      });
+    });
+
     // Agrupar hijos visibles por unidad familiar (padres visibles ordenados)
     const families = new Map();
+    const addedGroupChildren = new Map();
     people.forEach(child => {
       if (!child.parentIds || child.parentIds.length === 0) return;
       const cRect = cardRects[child.id];
@@ -582,7 +671,20 @@
           children: []
         });
       }
-      families.get(key).children.push({ p: child, r: cRect });
+      if (groupedPersonIds.has(child.id) && groupRects[key]) {
+        const synKey = `${key}`;
+        const existing = addedGroupChildren.get(synKey);
+        if (!existing) {
+          const entry = { p: { status: child.status }, r: groupRects[key] };
+          addedGroupChildren.set(synKey, entry);
+          families.get(key).children.push(entry);
+        } else {
+          if (child.status === 'confirmado') existing.p.status = 'confirmado';
+          else if (child.status === 'colateral' && existing.p.status !== 'confirmado') existing.p.status = 'colateral';
+        }
+      } else {
+        families.get(key).children.push({ p: child, r: cRect });
+      }
     });
 
     // Agrupar unidades por generación para escalonar canales horizontales sin solapamiento
@@ -1335,7 +1437,7 @@
   let cachedEnvelope = null;
   async function loadEnvelope() {
     if (cachedEnvelope) return cachedEnvelope;
-    const res = await fetch('./payload.enc.json?v=3', { cache: 'no-store' });
+    const res = await fetch('./payload.enc.json?v=4', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar el archivo cifrado.');
     cachedEnvelope = await res.json();
     return cachedEnvelope;
