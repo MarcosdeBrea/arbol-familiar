@@ -527,7 +527,17 @@
     });
 
     ungroupedCompact.forEach(p => parts.push(`<div class="inline-flex shrink-0 items-stretch">${buildCard(p)}</div>`));
-    expanded.forEach(p => parts.push(renderCoupleOrSingle(p.spouseId && byId(p.spouseId) ? [p.id, p.spouseId] : [p.id])));
+    const emitted = new Set();
+    expanded.forEach(p => {
+      if (emitted.has(p.id)) return;
+      emitted.add(p.id);
+      if (p.spouseId && byId(p.spouseId)) {
+        emitted.add(p.spouseId);
+        parts.push(renderCoupleOrSingle([p.id, p.spouseId]));
+      } else {
+        parts.push(renderCoupleOrSingle([p.id]));
+      }
+    });
 
     return parts.join('');
   }
